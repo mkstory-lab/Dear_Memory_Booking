@@ -23,6 +23,8 @@ export default function CalendarPage() {
   const [form, setForm] = useState({ weddingTime: '', weddingVenue: '', weddingHall: '', groomPhone: '', bridePhone: '', staffIds: [] as string[] });
   const [manual, setManual] = useState({ title: '', time: '', venue: '', contact: '', details: '', staffIds: [] as string[] });
   const [message, setMessage] = useState('');
+  const [listScope, setListScope] = useState<'month' | 'upcoming' | 'all'>('upcoming');
+  const [listStaff, setListStaff] = useState('');
 
   const [year, monthNumber] = month.split('-').map(Number);
   const firstDay = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay();
@@ -50,6 +52,36 @@ export default function CalendarPage() {
   const assignees = (contractId: string) => data?.staffAssignments?.[contractId] || [];
   const manualAssignees = (item: AdminManualSchedule) =>
     item.staffIds.map(id => data?.staff.find(staff => staff.id === id)?.displayName).filter((name): name is string => !!name);
+
+  type ListEntry = { date: string; time: string; title: string; venue: string; names: string[]; memo: string; contract?: AdminContract; manual?: AdminManualSchedule };
+  const listEntries: ListEntry[] = [
+    ...(data?.contracts || []).filter(item => item.status !== 'cancelled' && /^\d{4}-\d{2}-\d{2}$/.test(item.weddingDate)).map(item => ({
+      date: item.weddingDate, time: item.weddingTime, title: [item.groom, item.bride].filter(Boolean).join(' · ') || '고객명 확인',
+      venue: [item.weddingVenue, item.weddingHall].filter(Boolean).join(' · '), names: assignees(item.id), memo: item.memo || '', contract: item,
+    })),
+    ...(data?.manualSchedules || []).filter(item => item.active && /^\d{4}-\d{2}-\d{2}$/.test(item.date)).map(item => ({
+      date: item.date, time: item.time, title: item.title, venue: item.venue, names: manualAssignees(item), memo: item.details || '', manual: item,
+    })),
+  ];
+  const listStaffName = data?.staff.find(item => item.id === listStaff)?.displayName;
+  function timeOrder(value: string) {
+    const match = value.trim().match(/^(\d{1,2})(?::(\d{2}))?$/);
+    return match ? Number(match[1]) * 60 + Number(match[2] || 0) : 1440;
+  }
+  const listGroups = new Map<string, ListEntry[]>();
+  for (const entry of listEntries.filter(item =>
+    (listScope === 'all' || (listScope === 'month' ? item.date.startsWith(month) : item.date >= seoulToday())) &&
+    (!listStaff || (listStaff === '__unassigned' ? !item.names.length : item.manual ? item.manual.staffIds.includes(listStaff) : !!listStaffName && item.names.includes(listStaffName)))
+  ).sort((a, b) => a.date.localeCompare(b.date) || timeOrder(a.time) - timeOrder(b.time) || a.title.localeCompare(b.title, 'ko'))) {
+    listGroups.set(entry.date, [...(listGroups.get(entry.date) || []), entry]);
+  }
+  const listCount = [...listGroups.values()].reduce((total, items) => total + items.length, 0);
+
+  function openManual(item: AdminManualSchedule) {
+    setManualDetail(item);
+    setMessage('');
+    setManual({ title: item.title, time: item.time, venue: item.venue, contact: item.contact, details: item.details, staffIds: [...item.staffIds] });
+  }
 
   function openEdit(contract: AdminContract) {
     setEditing(contract);
@@ -170,8 +202,7 @@ export default function CalendarPage() {
                 key={item.id}
                 onClick={event => {
                   event.stopPropagation();
-                  setManualDetail(item);
-                  setManual({ title: item.title, time: item.time, venue: item.venue, contact: item.contact, details: item.details, staffIds: [...item.staffIds] });
+                  openManual(item);
                 }}
                 style={{ width: '100%', border: 0, cursor: 'pointer', textAlign: 'left', opacity: .88 }}
               >
@@ -183,6 +214,53 @@ export default function CalendarPage() {
           </div>;
         })}
       </div>
+    </section>
+
+    <section className="admin-card" style={{ marginTop: 18, padding: '16px 12px' }} aria-label="날짜별 촬영 일정 목록">
+      <div className="admin-card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <h2 style={{ fontSize: 18 }}>날짜별 촬영 일정</h2>
+        <span className="admin-badge">{listCount}건</span>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+        <label className="admin-field" style={{ marginTop: 0, flex: '1 1 135px', minWidth: 0 }}>조회 기간
+          <select value={listScope} onChange={event => setListScope(event.target.value as typeof listScope)} style={{ width: '100%', minWidth: 0 }}>
+            <option value="upcoming">오늘 이후 전체</option>
+            <option value="month">선택한 달 ({year}년 {monthNumber}월)</option>
+            <option value="all">전체 일정 (지난 일정 포함)</option>
+          </select>
+        </label>
+        <label className="admin-field" style={{ marginTop: 0, flex: '1 1 135px', minWidth: 0 }}>배정 작가
+          <select value={listStaff} onChange={event => setListStaff(event.target.value)} style={{ width: '100%', minWidth: 0 }}>
+            <option value="">전체 작가 및 미배정</option>
+            <option value="__unassigned">미배정 일정</option>
+            {(data?.staff || []).map(item => <option key={item.id} value={item.id}>{item.displayName}{item.active ? '' : ' (비활성)'}</option>)}
+          </select>
+        </label>
+      </div>
+      {!data ? <p className="admin-empty">일정을 불러오는 중입니다.</p> : !listCount ? <p className="admin-empty">조건에 맞는 일정이 없습니다.</p> : null}
+      {[...listGroups.entries()].map(([date, entries]) => {
+        const [y, m, d] = date.split('-').map(Number);
+        const weekday = weekdays[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+        return <div key={date} style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px', background: '#f6f2ec', borderRadius: 9 }}>
+            <strong style={{ fontSize: 15 }}>{y}년 {m}월 {d}일 ({weekday})</strong>
+            <span style={{ fontSize: 12, color: 'var(--admin-muted)', flexShrink: 0 }}>{entries.length}건</span>
+          </div>
+          {entries.map(item => <button type="button" key={item.contract ? 'contract:' + item.contract.id : 'manual:' + item.manual?.id}
+            onClick={() => item.contract ? openEdit(item.contract) : item.manual && openManual(item.manual)}
+            style={{ display: 'flex', alignItems: 'flex-start', gap: 10, width: '100%', padding: '14px 5px', border: 0, borderBottom: '1px solid var(--admin-line)', background: 'transparent', color: 'var(--admin-ink)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
+            <strong style={{ fontSize: 15, minWidth: 55, flexShrink: 0, color: 'var(--admin-accent)', fontVariantNumeric: 'tabular-nums' }}>{item.time || '미정'}</strong>
+            <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 5, overflowWrap: 'anywhere' }}>
+              <strong style={{ fontSize: 15 }}>{item.title}</strong>
+              <span style={{ fontSize: 14 }}>{item.venue || '장소 미입력'}</span>
+              <span style={{ fontSize: 13, fontWeight: 700, color: item.names.length ? 'var(--admin-green)' : 'var(--admin-muted)' }}>{item.names.length ? '작가: ' + item.names.join(', ') : '작가 미배정'}</span>
+              {item.memo ? <span style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--admin-muted)', whiteSpace: 'pre-wrap' }}>{item.memo}</span> : null}
+              {item.manual ? <span style={{ fontSize: 11, color: 'var(--admin-muted)' }}>수동 등록 일정</span> : null}
+            </div>
+            <ChevronRight size={17} style={{ flexShrink: 0, marginTop: 2, color: 'var(--admin-muted)' }} />
+          </button>)}
+        </div>;
+      })}
     </section>
 
     {createDate ? <div onClick={() => setCreateDate('')} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 18, zIndex: 80 }}>
