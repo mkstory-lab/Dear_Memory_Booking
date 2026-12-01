@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { createGasJournalTransport } from '@/lib/referrals/gasStore';
 import { NextRequest, NextResponse } from 'next/server';
 import { projectAdminCrm } from '@/lib/admin/crm';
 import { normalizeStaffUsername, projectStaff, staffPasswordMatches, type StaffState, type StaffRecord } from '@/lib/admin/staff';
@@ -90,13 +92,23 @@ export async function POST(request: NextRequest) {
     if (!/^[a-z0-9._-]{3,32}$/.test(username) || typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 128) {
       return NextResponse.json({ error: '아이디 또는 비밀번호를 확인해 주세요.' }, { status: 401, headers });
     }
-    // Overlap the independent network trips, but do not verify credentials
-    // or issue a session unless the authoritative rate limiter allows it.
+    // Enable only after the existing Apps Script deployment supports limit_read.
     const startedAt = performance.now();
-    const [, history] = await Promise.all([
-      rateLimit(request, 'login'),
-      referralStore().transaction(events => ({ events: [], result: events })),
-    ]);
+    let history: Event[];
+    if (process.env.STAFF_LOGIN_COMBINED_JOURNAL === 'true') {
+      const ip = request.headers.get('x-vercel-forwarded-for') || 'unknown';
+      const key = createHash('sha256').update(settings.secret + ':login:' + ip).digest('hex');
+      const combined = await createGasJournalTransport(settings.url, settings.secret).limitRead(key, 10);
+      if (!combined.allowed) throw new Error('요청이 많습니다. 잠시 후 다시 시도해 주세요.');
+      if (!combined.snapshot || !Array.isArray(combined.snapshot.events)) throw new Error('추천 저장소 응답을 확인해 주세요.');
+      history = combined.snapshot.events;
+    } else {
+      const [, events] = await Promise.all([
+        rateLimit(request, 'login'),
+        referralStore().transaction(events => ({ events: [], result: events })),
+      ]);
+      history = events;
+    }
     const journalMs = performance.now() - startedAt;
     const staffState = projectStaff(history);
     const staff = Object.values(staffState.staff).find(item => item.username === username && item.active);
