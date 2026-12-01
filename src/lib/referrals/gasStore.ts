@@ -65,7 +65,7 @@ export class GasReferralStore implements ReferralStore {
 }
 
 /** Server-only use. Never expose this transport or its secret through a customer action. */
-export function createGasJournalTransport(url: string, secret: string): JournalTransport & { limit(key: string, maximum: number): Promise<{ allowed: boolean }> } {
+export function createGasJournalTransport(url: string, secret: string): JournalTransport & { limit(key: string, maximum: number): Promise<{ allowed: boolean }>; limitRead(key: string, maximum: number): Promise<{ allowed: boolean; snapshot?: Snapshot }> } {
   if (secret.length < 32 || !url.startsWith('https://script.google.com/macros/s/')) throw new Error('추천 저장소 설정을 확인해 주세요.');
 
   async function request<T>(operation: string, fields: object = {}): Promise<T> {
@@ -91,6 +91,7 @@ export function createGasJournalTransport(url: string, secret: string): JournalT
 
   return {
     limit: (key, maximum) => request<{ allowed: boolean }>('limit', { key, maximum }),
+    limitRead: (key, maximum) => request<{ allowed: boolean; snapshot?: Snapshot }>('limit_read', { key, maximum }),
     read: () => request<Snapshot>('read'),
     append: (version, transactionId, events) => request<Commit>('append', { version, transactionId, events }),
   };
