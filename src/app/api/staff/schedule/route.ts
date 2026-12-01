@@ -83,19 +83,27 @@ export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: '허용되지 않은 요청입니다.' }, { status: 403, headers });
   try {
     const settings = referralSettings();
-    await rateLimit(request, 'login');
     const text = await request.text();
     if (text.length > 2048) throw new Error('입력값을 확인해 주세요.');
     const body = JSON.parse(text);
     const username = normalizeStaffUsername(String(body.username || ''));
-    const result = await referralStore().transaction(history => {
-      const staffState = projectStaff(history);
-      const staff = Object.values(staffState.staff).find(item => item.username === username && item.active);
-      return { events: [], result: staff && staffPasswordMatches(body.password, staff.passwordHash)
-        ? assignedSchedule(history, staffState, staff) : null };
-    });
+    if (!/^[a-z0-9._-]{3,32}$/.test(username) || typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 128) {
+      return NextResponse.json({ error: '아이디 또는 비밀번호를 확인해 주세요.' }, { status: 401, headers });
+    }
+    // Overlap the independent network trips, but do not verify credentials
+    // or issue a session unless the authoritative rate limiter allows it.
+    const startedAt = performance.now();
+    const [, history] = await Promise.all([
+      rateLimit(request, 'login'),
+      referralStore().transaction(events => ({ events: [], result: events })),
+    ]);
+    const journalMs = performance.now() - startedAt;
+    const staffState = projectStaff(history);
+    const staff = Object.values(staffState.staff).find(item => item.username === username && item.active);
+    const result = staff && staffPasswordMatches(body.password, staff.passwordHash)
+      ? assignedSchedule(history, staffState, staff) : null;
     if (!result) return NextResponse.json({ error: '아이디 또는 비밀번호를 확인해 주세요.' }, { status: 401, headers });
-    const response = NextResponse.json({ authenticated: true, ...result }, { headers });
+    const response = NextResponse.json({ authenticated: true, ...result }, { headers: { ...headers, 'Server-Timing': 'journal;dur=' + journalMs.toFixed(0) + ', total;dur=' + (performance.now() - startedAt).toFixed(0) } });
     response.cookies.set(STAFF_SESSION_COOKIE, createStaffSession(settings.sessionSecret, result.staff.id, result.staff.username), {
       httpOnly: true, secure: true, sameSite: 'strict', path: '/', maxAge: STAFF_SESSION_SECONDS,
     });
