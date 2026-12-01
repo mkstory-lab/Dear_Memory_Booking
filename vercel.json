@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/staff/schedule/route.ts": {
+      "regions": [
+        "icn1"
+      ]
+    },
+    "src/app/api/staff/session/route.ts": {
+      "regions": [
+        "icn1"
+      ]
+    }
+  }
+}
