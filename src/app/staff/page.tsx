@@ -28,6 +28,7 @@ export default function StaffPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
   const [month, setMonth] = useState(currentMonth());
   const [selectedId, setSelectedId] = useState('');
 
@@ -48,12 +49,20 @@ export default function StaffPage() {
   }, []);
 
   async function login(event: React.FormEvent) {
-    event.preventDefault(); setError('');
-    const response = await fetch('/api/staff/session', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ username, password }) });
-    const result = await response.json();
-    setPassword('');
-    if (!response.ok) { setError(result.error || '로그인할 수 없습니다.'); return; }
-    await loadSchedule();
+    event.preventDefault();
+    if (loggingIn) return;
+    setError(''); setLoggingIn(true);
+    try {
+      const response = await fetch('/api/staff/schedule', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ username, password }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '로그인할 수 없습니다.');
+      if (!result.staff || !Array.isArray(result.schedules)) throw new Error('스케줄을 불러오지 못했습니다. 다시 시도해 주세요.');
+      setStaff(result.staff); setSchedules(result.schedules); setAuth(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '로그인할 수 없습니다.');
+    } finally {
+      setPassword(''); setLoggingIn(false);
+    }
   }
   async function logout() {
     await fetch('/api/staff/session', { method:'DELETE' });
@@ -84,7 +93,7 @@ export default function StaffPage() {
   const cells = Array.from({length:firstDay + days}, (_,i) => i < firstDay ? null : i-firstDay+1);
 
   if (auth === null) return <main className="staff-loading">스케줄을 불러오고 있습니다.</main>;
-  if (!auth) return <main className="staff-login"><section className="staff-login-card"><p className="staff-kicker">DEAR MEMORY</p><h1>작가 스케줄 로그인</h1><p>대표에게 받은 아이디와 비밀번호로 로그인해 주세요.</p><form onSubmit={login}><label>아이디<input value={username} onChange={e=>setUsername(e.target.value)} autoComplete="username" required /></label><label>비밀번호<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required /></label><button type="submit">로그인</button></form>{error ? <p className="staff-error">{error}</p> : null}</section></main>;
+  if (!auth) return <main className="staff-login"><section className="staff-login-card"><p className="staff-kicker">DEAR MEMORY</p><h1>작가 스케줄 로그인</h1><p>대표에게 받은 아이디와 비밀번호로 로그인해 주세요.</p><form onSubmit={login}><label>아이디<input value={username} onChange={e=>setUsername(e.target.value)} autoComplete="username" required /></label><label>비밀번호<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required /></label><button type="submit" disabled={loggingIn} aria-busy={loggingIn}>{loggingIn ? '로그인 중…' : '로그인'}</button></form>{error ? <p className="staff-error">{error}</p> : null}</section></main>;
 
   return <main className="staff-app">
     <header className="staff-header"><div><p className="staff-kicker">DEAR MEMORY · STAFF</p><h1>{staff?.displayName} 작가님 스케줄</h1></div><button onClick={logout}><LogOut size={16}/>로그아웃</button></header>
