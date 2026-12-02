@@ -23,6 +23,7 @@ export default function CalendarPage() {
   const [form, setForm] = useState({ weddingTime: '', weddingVenue: '', weddingHall: '', groomPhone: '', bridePhone: '', staffIds: [] as string[] });
   const [manual, setManual] = useState({ title: '', time: '', venue: '', contact: '', details: '', staffIds: [] as string[] });
   const [message, setMessage] = useState('');
+  const [originalStaffIds, setOriginalStaffIds] = useState<string[]>([]);
   const [listScope, setListScope] = useState<'month' | 'upcoming' | 'all'>('upcoming');
   const [listStaff, setListStaff] = useState('');
 
@@ -63,7 +64,7 @@ export default function CalendarPage() {
       date: item.date, time: item.time, title: item.title, venue: item.venue, names: manualAssignees(item), memo: item.details || '', manual: item,
     })),
   ];
-  const listStaffName = data?.staff.find(item => item.id === listStaff)?.displayName;
+  const assignedIds = (id: string) => data?.staffAssignmentIds?.[id] || [];
   function timeOrder(value: string) {
     const match = value.trim().match(/^(\d{1,2})(?::(\d{2}))?$/);
     return match ? Number(match[1]) * 60 + Number(match[2] || 0) : 1440;
@@ -71,7 +72,7 @@ export default function CalendarPage() {
   const listGroups = new Map<string, ListEntry[]>();
   for (const entry of listEntries.filter(item =>
     (listScope === 'all' || (listScope === 'month' ? item.date.startsWith(month) : item.date >= seoulToday())) &&
-    (!listStaff || (listStaff === '__unassigned' ? !item.names.length : item.manual ? item.manual.staffIds.includes(listStaff) : !!listStaffName && item.names.includes(listStaffName)))
+    (!listStaff || (listStaff === '__unassigned' ? !item.names.length : item.manual ? item.manual.staffIds.includes(listStaff) : !!item.contract && assignedIds(item.contract.id).includes(listStaff)))
   ).sort((a, b) => a.date.localeCompare(b.date) || timeOrder(a.time) - timeOrder(b.time) || a.title.localeCompare(b.title, 'ko'))) {
     listGroups.set(entry.date, [...(listGroups.get(entry.date) || []), entry]);
   }
@@ -84,6 +85,7 @@ export default function CalendarPage() {
   }
 
   function openEdit(contract: AdminContract) {
+    setOriginalStaffIds(assignedIds(contract.id));
     setEditing(contract);
     setMessage('');
     setForm({
@@ -92,7 +94,7 @@ export default function CalendarPage() {
       weddingHall: contract.weddingHall,
       groomPhone: contract.groomPhone,
       bridePhone: contract.bridePhone,
-      staffIds: (data?.staff || []).filter(staff => assignees(contract.id).includes(staff.displayName)).map(staff => staff.id),
+      staffIds: assignedIds(contract.id),
     });
   }
 
@@ -104,39 +106,40 @@ export default function CalendarPage() {
 
   async function saveEdit() {
     if (!editing) return;
-    await mutate({
+    setMessage('');
+    const assignmentsChanged = originalStaffIds.length !== form.staffIds.length || form.staffIds.some(id => !originalStaffIds.includes(id));
+    const updated = await mutate({
       type: 'update_customer',
       contractId: editing.id,
-      stage: editing.stage,
-      memo: editing.memo,
+      ...(assignmentsChanged && { staffIds: form.staffIds }),
       weddingTime: form.weddingTime,
       weddingVenue: form.weddingVenue,
       weddingHall: form.weddingHall,
       groomPhone: form.groomPhone,
       bridePhone: form.bridePhone,
     });
-    await mutate({
-      type: 'assign_contract',
-      contractId: editing.id,
-      staffIds: form.staffIds,
-    });
-    setMessage('상세 내용과 작가 배정을 저장했습니다.');
+    if (updated) {
+      setOriginalStaffIds(form.staffIds);
+      setMessage('촬영 일정과 작가 배정을 저장했습니다.');
+    }
   }
 
   async function saveManual() {
     if (!createDate) return;
-    await mutate({ type: 'create_manual_schedule', date: createDate, ...manual });
+    const saved = await mutate({ type: 'create_manual_schedule', date: createDate, ...manual });
+    if (!saved) return;
     setCreateDate('');
     setManual({ title: '', time: '', venue: '', contact: '', details: '', staffIds: [] });
   }
 
   async function deleteManual() {
     if (!manualDetail) return;
-    await mutate({ type: 'delete_manual_schedule', id: manualDetail.id });
+    const saved = await mutate({ type: 'delete_manual_schedule', id: manualDetail.id });
+    if (!saved) return;
     setManualDetail(null);
   }
 
-  if (error) return <div className="admin-error">{error}</div>;
+  if (error && !data) return <div className="admin-error">{error}</div>;
 
   return <main className="admin-page">
     <div className="admin-page-heading">
@@ -233,7 +236,7 @@ export default function CalendarPage() {
           <select value={listStaff} onChange={event => setListStaff(event.target.value)} style={{ width: '100%', minWidth: 0 }}>
             <option value="">전체 작가 및 미배정</option>
             <option value="__unassigned">미배정 일정</option>
-            {(data?.staff || []).map(item => <option key={item.id} value={item.id}>{item.displayName}{item.active ? '' : ' (비활성)'}</option>)}
+            {(data?.staff || []).map(item => <option key={item.id} value={item.id}>{item.displayName} ({item.username}){item.active ? '' : ' · 비활성'}</option>)}
           </select>
         </label>
       </div>
@@ -268,6 +271,7 @@ export default function CalendarPage() {
         <button onClick={() => setCreateDate('')} aria-label="닫기" style={{ position: 'absolute', right: 18, top: 18, border: 0, background: 'transparent', cursor: 'pointer' }}><X size={22} /></button>
         <p className="admin-kicker">MANUAL SCHEDULE</p>
         <h2>{createDate} 일정 직접 입력</h2>
+        {error && <p className="admin-error" role="alert">{error}</p>}
         <div className="admin-toolbar" style={{ marginTop: 18 }}>
           <label className="admin-field">일정 제목<input value={manual.title} onChange={e => setManual(v => ({ ...v, title: e.target.value }))} placeholder="예: 외부 웨딩 서브 촬영" /></label>
           <label className="admin-field">시간<input value={manual.time} onChange={e => setManual(v => ({ ...v, time: e.target.value }))} placeholder="예: 13:00" /></label>
@@ -278,7 +282,7 @@ export default function CalendarPage() {
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 14 }}>
           {(data?.staff || []).filter(staff => staff.active).map(staff => <label key={staff.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             <input type="checkbox" checked={manual.staffIds.includes(staff.id)} onChange={e => setManual(v => ({ ...v, staffIds: e.target.checked ? [...v.staffIds, staff.id] : v.staffIds.filter(id => id !== staff.id) }))} />
-            {staff.displayName}
+            {staff.displayName} ({staff.username})
           </label>)}
         </div>
         <button className="admin-button primary" style={{ marginTop: 18 }} disabled={isPending || !manual.title || !manual.staffIds.length} onClick={() => void saveManual()}>{isPending ? '등록 중' : '이 날짜에 일정 등록'}</button>
@@ -290,6 +294,7 @@ export default function CalendarPage() {
         <button onClick={() => setEditing(null)} aria-label="닫기" style={{ position: 'absolute', right: 18, top: 18, border: 0, background: 'transparent', cursor: 'pointer' }}><X size={22} /></button>
         <p className="admin-kicker">SHOOT DETAIL</p>
         <h2>{editing.groom} · {editing.bride}</h2>
+        {error && <p className="admin-error" role="alert">{error}</p>}
         <p style={{ marginTop: 4 }}>{editing.weddingDate} · {assignees(editing.id).length ? `배정 작가: ${assignees(editing.id).join(', ')}` : '작가 미배정'}</p>
         <div className="admin-toolbar" style={{ marginTop: 18 }}>
           <label className="admin-field">예식 시간<input value={form.weddingTime} onChange={e => setForm(value => ({ ...value, weddingTime: e.target.value }))} placeholder="예: 13:00" /></label>
@@ -301,16 +306,16 @@ export default function CalendarPage() {
         <div style={{ marginTop: 14 }}>
           <strong style={{ display: 'block', marginBottom: 8 }}>배정 작가</strong>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {(data?.staff || []).filter(staff => staff.active).map(staff => <label key={staff.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            {(data?.staff || []).filter(staff => staff.active || assignedIds(editing.id).includes(staff.id)).map(staff => <label key={staff.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <input type="checkbox" checked={form.staffIds.includes(staff.id)} onChange={e => setForm(v => ({ ...v, staffIds: e.target.checked ? [...v.staffIds, staff.id] : v.staffIds.filter(id => id !== staff.id) }))} />
-              {staff.displayName}
+              {staff.displayName} ({staff.username}){staff.active ? '' : ' · 비활성'}
             </label>)}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10, marginTop: 18, alignItems: 'center' }}>
           <button className="admin-button primary" disabled={isPending} onClick={() => void saveEdit()}>{isPending ? '저장 중' : '수정 저장'}</button>
           <Link className="admin-button" href={`/admin/customers/${editing.id}`}>고객 상세</Link>
-          {message ? <span className="admin-badge green">{message}</span> : null}
+          {message ? <span className={error ? "admin-badge orange" : "admin-badge green"}>{message}</span> : null}
         </div>
       </section>
     </div> : null}
@@ -320,6 +325,7 @@ export default function CalendarPage() {
         <button onClick={() => setManualDetail(null)} aria-label="닫기" style={{ position: 'absolute', right: 18, top: 18, border: 0, background: 'transparent', cursor: 'pointer' }}><X size={22} /></button>
         <p className="admin-kicker">MANUAL SCHEDULE</p>
         <h2>{manualDetail.date} 수동 일정 수정</h2>
+        {error && <p className="admin-error" role="alert">{error}</p>}
         <div className="admin-toolbar" style={{ marginTop: 18 }}>
           <label className="admin-field">일정 제목<input value={manual.title} onChange={e => setManual(v => ({ ...v, title: e.target.value }))} /></label>
           <label className="admin-field">시간<input value={manual.time} onChange={e => setManual(v => ({ ...v, time: e.target.value }))} placeholder="예: 13:00" /></label>
@@ -330,12 +336,13 @@ export default function CalendarPage() {
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 14 }}>
           {(data?.staff || []).filter(staff => staff.active).map(staff => <label key={staff.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             <input type="checkbox" checked={manual.staffIds.includes(staff.id)} onChange={e => setManual(v => ({ ...v, staffIds: e.target.checked ? [...v.staffIds, staff.id] : v.staffIds.filter(id => id !== staff.id) }))} />
-            {staff.displayName}
+            {staff.displayName} ({staff.username})
           </label>)}
         </div>
         <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
           <button className="admin-button primary" disabled={isPending || !manual.title || !manual.staffIds.length} onClick={async () => {
-            await mutate({ type: 'update_manual_schedule', id: manualDetail.id, date: manualDetail.date, ...manual });
+            const saved = await mutate({ type: 'update_manual_schedule', id: manualDetail.id, date: manualDetail.date, ...manual });
+            if (!saved) return;
             setManualDetail(null);
           }}>{isPending ? '저장 중' : '수정 저장'}</button>
           <button className="admin-button" disabled={isPending} onClick={() => void deleteManual()}>삭제</button>

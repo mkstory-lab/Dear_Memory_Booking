@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AdminCrmSnapshot } from './types';
 
 type AdminCrmContextValue = {
@@ -8,7 +8,7 @@ type AdminCrmContextValue = {
   error: string;
   isPending: boolean;
   refresh: () => Promise<void>;
-  mutate: (command: Record<string, unknown>) => Promise<AdminCrmSnapshot>;
+  mutate: (command: Record<string, unknown>) => Promise<AdminCrmSnapshot | null>;
 };
 
 const AdminCrmContext = createContext<AdminCrmContextValue | null>(null);
@@ -16,16 +16,20 @@ const AdminCrmContext = createContext<AdminCrmContextValue | null>(null);
 export function AdminCrmProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AdminCrmSnapshot | null>(null);
   const [error, setError] = useState('');
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setPending] = useState(false);
+  const saving = useRef(false);
+  const revision = useRef(0);
 
   const refresh = useCallback(async () => {
+    const read = ++revision.current;
     setError('');
     try {
       const response = await fetch('/api/referrals/admin/crm', { cache: 'no-store' });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || '관리 데이터를 불러오지 못했습니다.');
-      setData(result);
+      if (read === revision.current) setData(result);
     } catch (cause) {
+      if (read !== revision.current) return;
       setError(cause instanceof Error ? cause.message : '관리 데이터를 불러오지 못했습니다.');
     }
   }, []);
@@ -33,20 +37,31 @@ export function AdminCrmProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { void refresh(); }, [refresh]);
 
   const mutate = useCallback(async (command: Record<string, unknown>) => {
+    if (saving.current) return null;
+    saving.current = true;
+    setPending(true);
     setError('');
-    const response = await fetch('/api/referrals/admin/crm', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: crypto.randomUUID(), command }),
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      const message = result.error || '저장하지 못했습니다.';
-      setError(message);
-      throw new Error(message);
+    try {
+      const response = await fetch('/api/referrals/admin/crm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: crypto.randomUUID(), command }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setError(result.error || '저장하지 못했습니다.');
+        return null;
+      }
+      ++revision.current;
+      setData(result);
+      return result as AdminCrmSnapshot;
+    } catch {
+      setError('저장 결과를 확인하지 못했습니다. 데이터를 다시 불러와 반영 여부를 확인해 주세요.');
+      return null;
+    } finally {
+      saving.current = false;
+      setPending(false);
     }
-    startTransition(() => setData(result));
-    return result as AdminCrmSnapshot;
   }, []);
 
   const value = useMemo(() => ({ data, error, isPending, refresh, mutate }), [data, error, isPending, refresh, mutate]);

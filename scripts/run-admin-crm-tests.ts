@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findBuddyOwners } from '../src/lib/admin/buddySearch';
 import { recoveryEvents } from '../src/lib/admin/recoverMetadata';
-import { projectAdminCrm } from '../src/lib/admin/crm';
+import { matchesContract } from '../src/lib/admin/contractSearch';
+import { customerUpdateEvents, projectAdminCrm } from '../src/lib/admin/crm';
 import type { Event } from '../src/lib/referrals/ledger';
 
 function event(id: string, type: string, data: unknown, at = '2026-11-20T00:00:00.000Z'): Event {
@@ -142,4 +143,39 @@ test('작가 촬영 페이 지급 토글 및 날짜 경과별 지급 상태 계�
   assert.equal(staffPayoutStatus('2026-12-02', '2026-12-02', false), 'scheduled');
   assert.equal(staffPayoutStatus('2026-12-10', '2026-12-02', false), 'scheduled');
   assert.equal(staffPayoutStatus('2026-12-02', '2026-12-02', true), 'paid');
+});
+
+test('customer and schedule edits preserve omitted fields and commit assignments together', () => {
+  const context = { requestId: 'test-edit', actor: 'test', at: '2026-12-02T00:00:00Z' };
+  const history = [
+    event('register', 'contract_registered', { id: 'c1', coupleId: 'c1', number: 'DM-TEST', groom: '신랑', bride: '신부', weddingDate: '2027-05-01', status: 'active', total: 1000000, deposit: 300000, paid: 0 }),
+    event('form', 'contract_delivery_started', { contractId: 'c1', finalData: formData }),
+    ...['alpha', 'beta'].map(id => event(id, 'crm_staff_created', { id, username: id, displayName: '동명작가', active: true })),
+  ];
+  const note = customerUpdateEvents(history, 'c1', { memo: '저장한 메모', stage: '촬영' }, context);
+  assert.equal(projectAdminCrm([...history, ...note]).contracts[0].weddingTime, '12:30');
+  const command = { weddingTime: '13:00', staffIds: ['beta'] };
+  const next = { ...context, requestId: 'test-schedule' };
+  const events = customerUpdateEvents([...history, ...note], 'c1', command, next);
+  const saved = [...history, ...note, ...events];
+  const snapshot = projectAdminCrm(saved);
+  assert.equal(snapshot.contracts[0].weddingTime, '13:00');
+  assert.equal(snapshot.contracts[0].memo, '저장한 메모');
+  assert.deepEqual(snapshot.staffAssignmentIds.c1, ['beta']);
+  assert.deepEqual(customerUpdateEvents(saved, 'c1', command, next), []);
+  assert.throws(() => customerUpdateEvents(saved, 'c1', { ...command, staffIds: ['alpha'] }, next));
+  assert.throws(() => customerUpdateEvents(history, 'c1', { ...command, staffIds: ['missing'] }, next));
+  const cleared = customerUpdateEvents(saved, 'c1', { weddingTime: '' }, { ...next, requestId: 'clear-time' });
+  assert.equal(projectAdminCrm([...saved, ...cleared]).contracts[0].weddingTime, '');
+});
+
+test('customer search handles phone formatting without matching across contacts', () => {
+  const [contract] = projectAdminCrm([
+    event('registration', 'contract_registered', { id: 'c1', groom: '샘플신랑', bride: '샘플신부', number: 'DM-TEST', weddingDate: '2027-05-01', status: 'active', paid: 0, deposit: 0, total: 0 }),
+    event('form', 'contract_delivery_started', { contractId: 'c1', finalData: formData }),
+  ]).contracts;
+  assert.equal(matchesContract(contract, '010 1111 2222'), true);
+  assert.equal(matchesContract(contract, '2222010'), false);
+  assert.equal(matchesContract(contract, '없는코드3333'), false);
+  assert.equal(matchesContract(contract, 'dm-test'), true);
 });

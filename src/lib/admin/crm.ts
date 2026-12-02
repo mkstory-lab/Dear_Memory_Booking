@@ -67,6 +67,7 @@ export type AdminCrmSnapshot = {
   buddyUsages: AdminBuddyUsage[];
   buddyOwners: Array<{ id: string; brideName: string; weddingDate: string; code: string; memo: string; active: boolean }>;
   staffAssignments: Record<string, string[]>;
+  staffAssignmentIds: Record<string, string[]>;
   staff: Array<{ id: string; username: string; displayName: string; active: boolean; createdAt: string; updatedAt: string }>;
   manualSchedules: Array<{ id: string; title: string; date: string; time: string; venue: string; details: string; contact: string; staffIds: string[]; active: boolean; createdAt: string; updatedAt: string }>;
   generatedAt: string;
@@ -224,12 +225,62 @@ export function projectAdminCrm(events: Event[]): AdminCrmSnapshot {
   }).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 
   const staffAssignments = Object.fromEntries(Object.values(staffState.assignments).map(assignment => [assignment.contractId, assignment.staffIds.map(id => staffState.staff[id]?.displayName).filter((name): name is string => !!name)]));
+  const staffAssignmentIds = Object.fromEntries(
+    Object.values(staffState.assignments).map(assignment => [assignment.contractId, assignment.staffIds])
+  );
   const staff = publicStaff(staffState);
   const manualSchedules = Object.values(staffState.manualSchedules).filter(item => item.active).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
   const buddyOwners = Object.values(buddy.codes).flatMap(code => {
     const owner = buddy.customers[code.customerId];
     return owner ? [{ id: owner.id, brideName: owner.brideName, weddingDate: owner.weddingDate, code: code.value, memo: owner.memo || '', active: code.active }] : [];
   });
-  return { contracts, buddyUsages, buddyOwners, staffAssignments, staff, manualSchedules, generatedAt: new Date().toISOString() };
+  return { contracts, buddyUsages, buddyOwners, staffAssignments, staffAssignmentIds, staff, manualSchedules, generatedAt: new Date().toISOString() };
 }
 
+
+export function customerUpdateEvents(
+  history: Event[],
+  targetId: string,
+  command: Record<string, unknown>,
+  {requestId: id, actor: user, at}: Pick<Event, 'requestId' | 'actor' | 'at'>,
+): Event[] {
+  const data: Record<string, string> = { contractId: targetId };
+  if (command.stage !== undefined) {
+    const stage = String(command.stage);
+    if (!CUSTOMER_STAGES.includes(stage as (typeof CUSTOMER_STAGES)[number])) throw new Error('진행 단계를 확인해 주세요.');
+    data.stage = stage;
+  }
+  if (command.memo !== undefined) {
+    data.memo = String(command.memo || '').trim();
+    if (data.memo.length > 2000) throw new Error('관리자 메모는 2,000자 이내로 입력해 주세요.');
+  }
+  for (const key of ['groomPhone', 'bridePhone', 'weddingTime', 'weddingVenue', 'weddingHall']) {
+    if (command[key] !== undefined) {
+      const maxLength = key === 'weddingVenue' || key === 'weddingHall' ? 200 : 40;
+      data[key] = String(command[key] || '').trim().slice(0, maxLength);
+    }
+  }
+  let staffIds: string[] | undefined;
+  if (command.staffIds !== undefined) {
+    if (!Array.isArray(command.staffIds)) throw new Error('배정할 작가를 확인해 주세요.');
+    staffIds = [...new Set(command.staffIds.map(String))];
+  }
+  const previous = history.find(event => event.requestId === id && event.type === 'crm_customer_updated');
+  if (previous) {
+    const assignment = history.find(event => event.requestId === id && event.type === 'crm_staff_assignment_set');
+    if (JSON.stringify(previous.data) !== JSON.stringify(data) || JSON.stringify(assignment?.data.staffIds) !== JSON.stringify(staffIds)) {
+      throw new Error('같은 요청 ID에 다른 작업을 사용할 수 없습니다.');
+    }
+    return [];
+  }
+  const events: Event[] = [{ id: `${id}:crm`, requestId: id, actor: user, at, reason: '통합 관리자 고객 정보 수정', type: 'crm_customer_updated', data }];
+  if (staffIds) {
+    const state = projectStaff(history);
+    const existing = state.assignments[targetId]?.staffIds || [];
+    if (staffIds.some(staffId => !state.staff[staffId]?.active && !existing.includes(staffId))) {
+      throw new Error('활성 상태인 작가만 새로 배정할 수 있습니다.');
+    }
+    events.push({ id: `${id}:staff-assignment`, requestId: id, actor: user, at, reason: '촬영 일정과 작가 배정 수정', type: 'crm_staff_assignment_set', data: { contractId: targetId, staffIds } });
+  }
+  return events;
+}
