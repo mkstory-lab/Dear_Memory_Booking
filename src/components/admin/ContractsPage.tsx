@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { matchesContract } from '@/lib/admin/contractSearch';
 import { useMemo, useState } from 'react';
 import { useAdminCrm } from './useAdminCrm';
 import { money, productName, seoulToday } from './types';
@@ -57,9 +58,7 @@ export default function ContractsPage() {
   const nextMonth = `${Number(month.slice(0, 4)) + (month.endsWith('-12') ? 1 : 0)}-${String((Number(month.slice(5)) % 12) + 1).padStart(2, '0')}`;
 
   const rows = useMemo(() => (data?.contracts || []).filter(contract => {
-    const needle = query.toLowerCase().replace(/\s/g, '');
-    const haystack = [contract.groom, contract.bride, contract.groomPhone, contract.bridePhone, contract.number].join('').toLowerCase().replace(/\s/g, '');
-    if (needle && !haystack.includes(needle)) return false;
+    if (!matchesContract(contract, query)) return false;
     if (filter === 'month') return contract.weddingDate.startsWith(month);
     if (filter === 'next') return contract.weddingDate.startsWith(nextMonth);
     if (filter === 'unpaid') return contract.balance > 0;

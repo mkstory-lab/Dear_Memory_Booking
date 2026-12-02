@@ -1,7 +1,7 @@
 :root { --admin-bg: #f6f3ed; --admin-card: #fff; --admin-ink: #2f2a23; --admin-muted: #867d70; --admin-line: #e6dfd4; --admin-accent: #b86b3e; --admin-accent-soft: #f6e9df; --admin-green: #32765d; }
 * { box-sizing: border-box; }
 .admin-app { min-height: 100vh; background: var(--admin-bg); color: var(--admin-ink); }
-.admin-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; width: 244px; display: flex; flex-direction: column; padding: 28px 18px 20px; background: #332d26; color: #f8f3eb; }
+.admin-sidebar { overflow-y: auto; overscroll-behavior: contain; position: fixed; inset: 0 auto 0 0; z-index: 40; width: 244px; display: flex; flex-direction: column; padding: 28px 18px 20px; background: #332d26; color: #f8f3eb; }
 .admin-brand { padding: 0 12px 28px; border-bottom: 1px solid #4d453b; }
 .admin-brand span { display: block; font-family: Georgia, serif; font-size: 19px; letter-spacing: .13em; }
 .admin-brand small { display: block; margin-top: 7px; color: #b9ab99; font-size: 10px; letter-spacing: .2em; }
@@ -13,11 +13,13 @@
 .admin-topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; height: 72px; padding: 0 32px; border-bottom: 1px solid var(--admin-line); background: rgba(250,248,244,.92); backdrop-filter: blur(12px); }
 .admin-global-search { position: relative; display: flex; align-items: center; gap: 10px; width: min(520px, 60vw); height: 42px; padding: 0 14px; border: 1px solid var(--admin-line); border-radius: 12px; background: #fff; color: var(--admin-muted); }
 .admin-global-search input { width: 100%; border: 0; outline: 0; background: transparent; color: var(--admin-ink); font-size: 14px; }
-.admin-search-results { position: absolute; top: 48px; left: 0; right: 0; overflow: hidden; border: 1px solid var(--admin-line); border-radius: 12px; background: #fff; box-shadow: 0 16px 45px rgba(58,48,37,.13); }
+.admin-search-results { position: absolute; top: 48px; left: 0; right: 0; max-height: min(55dvh, 28rem); overflow-y: auto; border: 1px solid var(--admin-line); border-radius: 12px; background: #fff; box-shadow: 0 16px 45px rgba(58,48,37,.13); }
 .admin-search-results a { display: flex; justify-content: space-between; gap: 15px; padding: 12px 14px; border-bottom: 1px solid #f0ebe4; color: var(--admin-ink); text-decoration: none; }
 .admin-search-results a:hover { background: #fbf7f2; }
 .admin-search-results span, .admin-search-results p { color: var(--admin-muted); font-size: 12px; }
 .admin-search-results p { padding: 14px; }
+.admin-global-search:focus-within { outline: 2px solid var(--admin-accent); }
+.admin-retry { margin-bottom: 1rem; }
 .admin-owner { display: grid; text-align: right; font-size: 13px; font-weight: 700; }
 .admin-owner small { color: var(--admin-muted); font-weight: 500; }
 .admin-content { padding: 32px; }
@@ -115,10 +117,12 @@
 .delivery-edit input { font-size:15px; border:1px solid var(--admin-line); border-radius:6px; padding:4px; max-width:160px; }
 .delivery-undo { background:none; border:0; color:#655d52; font-size:14px; cursor:pointer; padding:3px 0; }
 @media (max-width: 760px) { .delivery-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .delivery-tile { padding:12px; } }
+.admin-stats.payment-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
+@media (max-width: 760px) { .admin-stats.payment-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 @media (max-width: 1180px) { .admin-stats { grid-template-columns: repeat(3, minmax(0,1fr)); } .admin-grid { grid-template-columns: 1fr; } }
 @media (max-width: 760px) {
-  .admin-sidebar { transform: translateX(-100%); transition: transform .2s ease; }
-  .admin-sidebar.is-open { transform: translateX(0); }
+  .admin-sidebar { padding-top: 70px; visibility: hidden; transform: translateX(-100%); transition: transform .2s ease; }
+  .admin-sidebar.is-open { visibility: visible; transform: translateX(0); }
   .admin-scrim { position: fixed; inset: 0; z-index: 35; border: 0; background: rgba(24,20,16,.45); }
   .admin-mobile-menu { position: fixed; top: 15px; left: 14px; z-index: 50; display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--admin-line); border-radius: 10px; background: #fff; }
   .admin-main { margin-left: 0; }
@@ -128,7 +132,7 @@
   .admin-content { padding: 20px 14px 90px; }
   .admin-page-heading { align-items: flex-start; flex-direction: column; }
   .admin-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .admin-stat strong { font-size: 18px; }
+  .admin-stat strong { font-size: 18px; overflow-wrap: anywhere; }
   .admin-detail-grid, .admin-definition { grid-template-columns: 1fr; }
   /* Fit the full seven-day calendar within the mobile viewport. */
   .admin-card.calendar-card { width: 100%; min-width: 0; padding: 6px; overflow-x: hidden; }

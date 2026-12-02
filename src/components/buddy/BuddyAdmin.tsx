@@ -414,16 +414,6 @@ export default function BuddyAdmin() {
           </div>
           <div className="flex gap-2">
             <a href="/admin/referrals" className="rounded-xl border border-[#D8CDBD] bg-white px-4 py-2 text-sm font-semibold">기존 추천관리</a>
-            <button
-              onClick={async () => {
-                await fetch('/api/referrals/admin/session', { method: 'DELETE' });
-                setAuthenticated(false);
-                setData(null);
-              }}
-              className="rounded-xl border border-[#D8CDBD] bg-white px-4 py-2 text-sm"
-            >
-              로그아웃
-            </button>
           </div>
         </header>
 
