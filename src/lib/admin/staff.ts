@@ -1,5 +1,22 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { Event } from '@/lib/referrals/ledger';
+import {
+  currentSeoulDay,
+  staffPayoutKey,
+  staffPayoutStatus,
+  type StaffPayout,
+  type StaffPayoutStatus,
+  type StaffPayoutTargetType,
+} from './staffPayout';
+
+export {
+  currentSeoulDay,
+  staffPayoutKey,
+  staffPayoutStatus,
+  type StaffPayout,
+  type StaffPayoutStatus,
+  type StaffPayoutTargetType,
+};
 
 export type StaffRecord = {
   id: string;
@@ -35,7 +52,13 @@ export type StaffState = {
   staff: Record<string, StaffRecord>;
   assignments: Record<string, StaffAssignment>;
   manualSchedules: Record<string, ManualStaffSchedule>;
+  payouts: Record<string, StaffPayout>;
 };
+
+function uniqueStringIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map(item => String(item)))];
+}
 
 export function normalizeStaffUsername(value: string) {
   return value.trim().toLowerCase();
@@ -62,7 +85,7 @@ export function staffPasswordMatches(password: unknown, stored: string) {
 }
 
 export function projectStaff(events: Event[]): StaffState {
-  const state: StaffState = { staff: {}, assignments: {}, manualSchedules: {} };
+  const state: StaffState = { staff: {}, assignments: {}, manualSchedules: {}, payouts: {} };
   for (const event of events) {
     const data = event.data || {};
     if (event.type === 'crm_staff_created') {
@@ -87,7 +110,7 @@ export function projectStaff(events: Event[]): StaffState {
     } else if (event.type === 'crm_staff_assignment_set') {
       state.assignments[data.contractId] = {
         contractId: data.contractId,
-        staffIds: Array.isArray(data.staffIds) ? [...new Set(data.staffIds.map(String))] : [],
+        staffIds: uniqueStringIds(data.staffIds),
         updatedAt: event.at,
       };
     } else if (event.type === 'crm_staff_manual_schedule_created') {
@@ -99,7 +122,7 @@ export function projectStaff(events: Event[]): StaffState {
         venue: data.venue || '',
         details: data.details || '',
         contact: data.contact || '',
-        staffIds: Array.isArray(data.staffIds) ? [...new Set(data.staffIds.map(String))] : [],
+        staffIds: uniqueStringIds(data.staffIds),
         active: true,
         createdAt: event.at,
         updatedAt: event.at,
@@ -113,12 +136,30 @@ export function projectStaff(events: Event[]): StaffState {
         venue: data.venue || '',
         details: data.details || '',
         contact: data.contact || '',
-        staffIds: Array.isArray(data.staffIds) ? [...new Set(data.staffIds.map(String))] : [],
+        staffIds: uniqueStringIds(data.staffIds),
         updatedAt: event.at,
       };
     } else if (event.type === 'crm_staff_manual_schedule_status' && state.manualSchedules[data.id]) {
       state.manualSchedules[data.id].active = !!data.active;
       state.manualSchedules[data.id].updatedAt = event.at;
+    } else if (event.type === 'crm_staff_payout_set') {
+      const targetType: StaffPayoutTargetType | '' =
+        data.targetType === 'contract' || data.targetType === 'manual' ? data.targetType : '';
+      const targetId = String(data.targetId || '');
+      const staffId = String(data.staffId || '');
+      if (targetType && targetId && staffId) {
+        const key = staffPayoutKey(targetType, targetId, staffId);
+        const paid = data.paid === true;
+        state.payouts[key] = {
+          key,
+          targetType,
+          targetId,
+          staffId,
+          paid,
+          paidAt: paid ? (typeof data.paidAt === 'string' && data.paidAt ? data.paidAt : currentSeoulDay(event.at)) : null,
+          updatedAt: event.at,
+        };
+      }
     }
   }
   return state;

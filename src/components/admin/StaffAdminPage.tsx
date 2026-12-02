@@ -1,22 +1,43 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { currentSeoulDay, staffPayoutKey, staffPayoutStatus, type StaffPayout, type StaffPayoutStatus, type StaffPayoutTargetType } from '@/lib/admin/staffPayout';
 
 type Staff = { id: string; username: string; displayName: string; active: boolean; createdAt: string; updatedAt: string };
 type Assignment = { contractId: string; staffIds: string[]; updatedAt: string };
 type Contract = { id: string; number: string; groom: string; bride: string; weddingDate: string; weddingTime: string; weddingVenue: string; weddingHall: string; status: string };
 type ManualSchedule = { id: string; title: string; date: string; time: string; venue: string; details: string; contact: string; staffIds: string[]; active: boolean; createdAt: string; updatedAt: string };
-type StaffData = { staff: Staff[]; assignments: Record<string, Assignment>; manualSchedules: ManualSchedule[]; contracts: Contract[] };
+type StaffData = { today?: string; staff: Staff[]; assignments: Record<string, Assignment>; manualSchedules: ManualSchedule[]; payouts?: Record<string, StaffPayout>; contracts: Contract[] };
+type PayoutFilter = 'due' | 'unpaid' | 'paid' | 'all';
+type PayoutRow = {
+  key: string;
+  targetType: StaffPayoutTargetType;
+  targetId: string;
+  staffId: string;
+  staffName: string;
+  staffActive: boolean;
+  date: string;
+  time: string;
+  title: string;
+  venue: string;
+  refLabel: string;
+  paid: boolean;
+  paidAt: string | null;
+  status: StaffPayoutStatus;
+};
 
 export default function StaffAdminPage() {
   const [data, setData] = useState<StaffData | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
+  const [pendingPayoutKey, setPendingPayoutKey] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [manual, setManual] = useState({ title: '', date: '', time: '', venue: '', details: '', contact: '', staffIds: [] as string[] });
+  const [payoutFilter, setPayoutFilter] = useState<PayoutFilter>('due');
+  const [payoutStaffFilter, setPayoutStaffFilter] = useState('all');
 
   const load = useCallback(async () => {
     const response = await fetch('/api/referrals/admin/staff', { cache: 'no-store' });
@@ -45,6 +66,8 @@ export default function StaffAdminPage() {
     } finally { setPending(false); }
   }
 
+  const today = data?.today || currentSeoulDay();
+
   const activeCounts = useMemo(() => {
     const counts = new Map<string, number>();
     if (!data) return counts;
@@ -56,6 +79,104 @@ export default function StaffAdminPage() {
     }
     return counts;
   }, [data]);
+
+  const payoutRows = useMemo<PayoutRow[]>(() => {
+    if (!data) return [];
+    const staffMap = new Map(data.staff.map(item => [item.id, item]));
+    const payouts = data.payouts || {};
+    const rows: PayoutRow[] = [];
+
+    const pushRow = (
+      targetType: StaffPayoutTargetType,
+      targetId: string,
+      staffId: string,
+      info: { date: string; time: string; title: string; venue: string; refLabel: string },
+    ) => {
+      const staff = staffMap.get(staffId);
+      if (!staff) return;
+      const key = staffPayoutKey(targetType, targetId, staffId);
+      const payout = payouts[key];
+      const paid = payout?.paid === true;
+      rows.push({
+        key,
+        targetType,
+        targetId,
+        staffId,
+        staffName: staff.displayName,
+        staffActive: staff.active,
+        date: info.date,
+        time: info.time,
+        title: info.title,
+        venue: info.venue,
+        refLabel: info.refLabel,
+        paid,
+        paidAt: paid ? payout?.paidAt || null : null,
+        status: staffPayoutStatus(info.date, today, paid),
+      });
+    };
+
+    for (const contract of data.contracts) {
+      if (contract.status === 'cancelled') continue;
+      for (const staffId of data.assignments[contract.id]?.staffIds || []) {
+        pushRow('contract', contract.id, staffId, {
+          date: contract.weddingDate,
+          time: contract.weddingTime,
+          title: `${contract.groom} · ${contract.bride}`,
+          venue: `${contract.weddingVenue} ${contract.weddingHall}`.trim() || '장소 미입력',
+          refLabel: contract.number,
+        });
+      }
+    }
+
+    for (const schedule of data.manualSchedules || []) {
+      for (const staffId of schedule.staffIds) {
+        pushRow('manual', schedule.id, staffId, {
+          date: schedule.date,
+          time: schedule.time,
+          title: schedule.title,
+          venue: schedule.venue || '장소 미입력',
+          refLabel: '수동 일정',
+        });
+      }
+    }
+
+    return rows.sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time) || a.staffName.localeCompare(b.staffName, 'ko'));
+  }, [data, today]);
+
+  const payoutSummary = useMemo(() => {
+    const scoped = payoutStaffFilter === 'all' ? payoutRows : payoutRows.filter(row => row.staffId === payoutStaffFilter);
+    return {
+      dueCount: scoped.filter(row => row.date <= today || row.paid).length,
+      unpaidCount: scoped.filter(row => row.status === 'unpaid').length,
+      paidCount: scoped.filter(row => row.paid).length,
+      allCount: scoped.length,
+    };
+  }, [payoutRows, payoutStaffFilter, today]);
+
+  const filteredPayoutRows = useMemo(() => {
+    return payoutRows.filter(row => {
+      if (payoutStaffFilter !== 'all' && row.staffId !== payoutStaffFilter) return false;
+      if (payoutFilter === 'due') return row.date <= today || row.paid;
+      if (payoutFilter === 'unpaid') return row.status === 'unpaid';
+      if (payoutFilter === 'paid') return row.paid;
+      return true;
+    });
+  }, [payoutRows, payoutFilter, payoutStaffFilter, today]);
+
+  async function togglePayout(row: PayoutRow) {
+    setPendingPayoutKey(row.key);
+    try {
+      await mutate({
+        type: 'set_staff_payout',
+        targetType: row.targetType,
+        targetId: row.targetId,
+        staffId: row.staffId,
+        paid: !row.paid,
+      });
+    } finally {
+      setPendingPayoutKey('');
+    }
+  }
 
   return <main className="admin-page">
     <div className="admin-page-heading"><div><p className="admin-kicker">TEAM</p><h1>작가 계정 · 스케줄 관리</h1><p>작가 계정을 만들고 계약별 촬영 스케줄을 배정합니다. 작가는 /staff에서 본인 일정만 확인합니다.</p></div></div>
@@ -87,6 +208,63 @@ export default function StaffAdminPage() {
           </div></td>
         </tr>)}
       </tbody></table>{!data ? <p className="admin-empty">불러오는 중입니다.</p> : !data.staff.length ? <p className="admin-empty">아직 등록한 작가가 없습니다.</p> : null}</div>
+    </section>
+    <section className="admin-card" style={{ marginTop: 18 }}>
+      <div className="admin-card-header">
+        <div>
+          <h2>촬영 페이 지급 현황</h2>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--admin-muted)' }}>촬영 날짜가 지난 건은 미지급으로 표시되며, 토글 시 작가 포털(/staff)에 즉시 반영됩니다.</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <span className={`admin-badge ${payoutSummary.unpaidCount ? 'orange' : ''}`}>미지급 {payoutSummary.unpaidCount}건</span>
+          <span className="admin-badge green">지급 완료 {payoutSummary.paidCount}건</span>
+        </div>
+      </div>
+      <div className="staff-payout-filters">
+        <div className="staff-payout-tabs">
+          <button type="button" className={`staff-payout-tab ${payoutFilter === 'due' ? 'is-active' : ''}`} onClick={() => setPayoutFilter('due')}>정산 대상 ({payoutSummary.dueCount})</button>
+          <button type="button" className={`staff-payout-tab ${payoutFilter === 'unpaid' ? 'is-active' : ''}`} onClick={() => setPayoutFilter('unpaid')}>미지급만 ({payoutSummary.unpaidCount})</button>
+          <button type="button" className={`staff-payout-tab ${payoutFilter === 'paid' ? 'is-active' : ''}`} onClick={() => setPayoutFilter('paid')}>지급 완료 ({payoutSummary.paidCount})</button>
+          <button type="button" className={`staff-payout-tab ${payoutFilter === 'all' ? 'is-active' : ''}`} onClick={() => setPayoutFilter('all')}>예정 포함 전체 ({payoutSummary.allCount})</button>
+        </div>
+        <select aria-label="작가 필터" value={payoutStaffFilter} onChange={e => setPayoutStaffFilter(e.target.value)} style={{ minHeight: 36, padding: '0 10px', border: '1px solid var(--admin-line)', borderRadius: 10, background: '#fff' }}>
+          <option value="all">전체 작가</option>
+          {(data?.staff || []).map(staff => <option key={staff.id} value={staff.id}>{staff.displayName}{staff.active ? '' : ' (비활성)'}</option>)}
+        </select>
+      </div>
+      <div>
+        {filteredPayoutRows.map(row => {
+          const isSaving = pendingPayoutKey === row.key;
+          const badgeClass = row.status === 'paid' ? 'green' : row.status === 'unpaid' ? 'orange' : '';
+          const statusLabel = row.status === 'paid'
+            ? `지급 완료${row.paidAt ? ` (${row.paidAt})` : ''}`
+            : row.status === 'unpaid'
+              ? '미지급'
+              : row.date === today ? '오늘 촬영' : '촬영 예정';
+          return <div className="staff-payout-row" key={row.key}>
+            <div className="staff-payout-meta">
+              <strong>{row.date} {row.time || ''} · {row.title} · {row.staffName}{row.staffActive ? '' : ' (비활성)'}</strong>
+              <span>{row.venue} · {row.refLabel}</span>
+            </div>
+            <div className="staff-payout-actions">
+              <span className={`admin-badge ${badgeClass}`}>{statusLabel}</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={row.paid}
+                aria-label={`${row.date} ${row.title} ${row.staffName} 페이 지급 완료 전환`}
+                className={`staff-payout-toggle ${row.paid ? 'is-paid' : ''}`}
+                disabled={pending}
+                onClick={() => void togglePayout(row)}
+              >
+                <span className="staff-payout-track"><span className="staff-payout-thumb" /></span>
+                <span>{isSaving ? '저장 중…' : row.paid ? '지급 완료' : '미지급'}</span>
+              </button>
+            </div>
+          </div>;
+        })}
+        {!data ? <p className="admin-empty">불러오는 중입니다.</p> : !filteredPayoutRows.length ? <p className="admin-empty">해당 조건의 페이 지급 내역이 없습니다.</p> : null}
+      </div>
     </section>
     <section className="admin-card" style={{ marginTop: 18 }}>
       <div className="admin-card-header"><h2>수동 스케줄 추가</h2><span className="admin-badge">계약/Drive 자료 없어도 등록</span></div>

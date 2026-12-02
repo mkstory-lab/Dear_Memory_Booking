@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { projectAdminCrm } from '@/lib/admin/crm';
-import { normalizeStaffUsername, projectStaff, staffPasswordMatches, type StaffState, type StaffRecord } from '@/lib/admin/staff';
+import {
+  currentSeoulDay,
+  normalizeStaffUsername,
+  projectStaff,
+  staffPasswordMatches,
+  staffPayoutKey,
+  staffPayoutStatus,
+  type StaffState,
+  type StaffRecord,
+} from '@/lib/admin/staff';
 import type { Event } from '@/lib/referrals/ledger';
 import { sameOrigin } from '@/lib/referrals/adminAuth';
 import { createStaffSession, STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, verifyStaffSession } from '@/lib/admin/staffAuth';
@@ -11,54 +20,69 @@ const headers = { 'Cache-Control': 'no-store' };
 
 function assignedSchedule(history: Event[], staffState: StaffState, staff: StaffRecord) {
   const crm = projectAdminCrm(history);
+  const today = currentSeoulDay();
   const assignedIds = new Set(Object.values(staffState.assignments)
     .filter(item => item.staffIds.includes(staff.id))
     .map(item => item.contractId));
   const contractSchedules = crm.contracts
     .filter(contract => assignedIds.has(contract.id) && contract.status !== 'cancelled')
-    .map(contract => ({
-      id: contract.id,
-      source: 'contract' as const,
-      number: contract.number,
-      title: `${contract.groom} · ${contract.bride}`,
-      groom: contract.groom,
-      bride: contract.bride,
-      groomPhone: contract.groomPhone,
-      bridePhone: contract.bridePhone,
-      weddingDate: contract.weddingDate,
-      weddingTime: contract.weddingTime,
-      weddingVenue: contract.weddingVenue,
-      weddingHall: contract.weddingHall,
-      productId: contract.productId,
-      stage: contract.stage,
-      memo: contract.memo,
-      details: '',
-      contact: '',
-    }));
+    .map(contract => {
+      const payout = staffState.payouts[staffPayoutKey('contract', contract.id, staff.id)];
+      const payoutPaid = payout?.paid === true;
+      return {
+        id: contract.id,
+        source: 'contract' as const,
+        number: contract.number,
+        title: `${contract.groom} · ${contract.bride}`,
+        groom: contract.groom,
+        bride: contract.bride,
+        groomPhone: contract.groomPhone,
+        bridePhone: contract.bridePhone,
+        weddingDate: contract.weddingDate,
+        weddingTime: contract.weddingTime,
+        weddingVenue: contract.weddingVenue,
+        weddingHall: contract.weddingHall,
+        productId: contract.productId,
+        stage: contract.stage,
+        memo: contract.memo,
+        details: '',
+        contact: '',
+        payoutPaid,
+        payoutPaidAt: payoutPaid ? payout?.paidAt || null : null,
+        payoutStatus: staffPayoutStatus(contract.weddingDate, today, payoutPaid),
+      };
+    });
   const manualSchedules = Object.values(staffState.manualSchedules)
     .filter(item => item.active && item.staffIds.includes(staff.id))
-    .map(item => ({
-      id: item.id,
-      source: 'manual' as const,
-      number: '',
-      title: item.title,
-      groom: '',
-      bride: '',
-      groomPhone: '',
-      bridePhone: '',
-      weddingDate: item.date,
-      weddingTime: item.time,
-      weddingVenue: item.venue,
-      weddingHall: '',
-      productId: '',
-      stage: '수동 일정',
-      memo: '',
-      details: item.details,
-      contact: item.contact,
-    }));
+    .map(item => {
+      const payout = staffState.payouts[staffPayoutKey('manual', item.id, staff.id)];
+      const payoutPaid = payout?.paid === true;
+      return {
+        id: item.id,
+        source: 'manual' as const,
+        number: '',
+        title: item.title,
+        groom: '',
+        bride: '',
+        groomPhone: '',
+        bridePhone: '',
+        weddingDate: item.date,
+        weddingTime: item.time,
+        weddingVenue: item.venue,
+        weddingHall: '',
+        productId: '',
+        stage: '수동 일정',
+        memo: '',
+        details: item.details,
+        contact: item.contact,
+        payoutPaid,
+        payoutPaidAt: payoutPaid ? payout?.paidAt || null : null,
+        payoutStatus: staffPayoutStatus(item.date, today, payoutPaid),
+      };
+    });
   const schedules = [...contractSchedules, ...manualSchedules]
     .sort((a, b) => `${a.weddingDate} ${a.weddingTime}`.localeCompare(`${b.weddingDate} ${b.weddingTime}`));
-  return { staff: { id: staff.id, username: staff.username, displayName: staff.displayName }, schedules };
+  return { staff: { id: staff.id, username: staff.username, displayName: staff.displayName }, today, schedules };
 }
 
 export async function GET(request: NextRequest) {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { projectAdminCrm } from '@/lib/admin/crm';
-import { hashStaffPassword, projectStaff, publicStaff, validateStaffUsername } from '@/lib/admin/staff';
+import { currentSeoulDay, hashStaffPassword, projectStaff, publicStaff, validateStaffUsername } from '@/lib/admin/staff';
 import { SESSION_COOKIE, sameOrigin, verifySession } from '@/lib/referrals/adminAuth';
 import type { Event } from '@/lib/referrals/ledger';
 import { referralSettings, referralStore } from '@/lib/referrals/server';
@@ -17,9 +17,11 @@ function snapshot(history: Event[]) {
   const staffState = projectStaff(history);
   const crm = projectAdminCrm(history);
   return {
+    today: currentSeoulDay(),
     staff: publicStaff(staffState),
     assignments: staffState.assignments,
     manualSchedules: Object.values(staffState.manualSchedules).filter(item => item.active).sort((a,b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)),
+    payouts: staffState.payouts,
     contracts: crm.contracts.map(contract => ({
       id: contract.id,
       number: contract.number,
@@ -97,7 +99,7 @@ export async function POST(request: NextRequest) {
         const venue = String(command.venue || '').trim().slice(0, 200);
         const details = String(command.details || '').trim().slice(0, 2000);
         const contact = String(command.contact || '').trim().slice(0, 100);
-        const staffIds = Array.isArray(command.staffIds) ? [...new Set(command.staffIds.map(String))] : [];
+        const staffIds: string[] = Array.isArray(command.staffIds) ? [...new Set<string>(command.staffIds.map(String))] : [];
         if (!title || title.length > 120) throw new Error('일정 제목은 1~120자로 입력해 주세요.');
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) throw new Error('일정 날짜를 확인해 주세요.');
         if (!staffIds.length) throw new Error('일정을 배정할 작가를 한 명 이상 선택해 주세요.');
@@ -116,9 +118,33 @@ export async function POST(request: NextRequest) {
       } else if (command.type === 'assign_contract') {
         const contractId = String(command.contractId || '');
         if (!crm.contracts.some(contract => contract.id === contractId)) throw new Error('계약을 찾을 수 없습니다.');
-        const staffIds = Array.isArray(command.staffIds) ? [...new Set(command.staffIds.map(String))] : [];
+        const staffIds: string[] = Array.isArray(command.staffIds) ? [...new Set<string>(command.staffIds.map(String))] : [];
         if (staffIds.some(id => !state.staff[id] || !state.staff[id].active)) throw new Error('활성 상태인 작가만 배정할 수 있습니다.');
         emit('crm_staff_assignment_set', { contractId, staffIds });
+      } else if (command.type === 'set_staff_payout') {
+        const targetType = command.targetType === 'contract' || command.targetType === 'manual' ? command.targetType : '';
+        const targetId = String(command.targetId || '').trim();
+        const staffId = String(command.staffId || '').trim();
+        const paid = command.paid === true;
+        if (!targetType || !targetId || !staffId) throw new Error('페이 지급 대상을 확인해 주세요.');
+        if (!state.staff[staffId]) throw new Error('작가 계정을 찾을 수 없습니다.');
+        if (targetType === 'contract') {
+          const contract = crm.contracts.find(item => item.id === targetId && item.status !== 'cancelled');
+          if (!contract) throw new Error('계약을 찾을 수 없습니다.');
+          const assigned = state.assignments[targetId]?.staffIds || [];
+          if (!assigned.includes(staffId)) throw new Error('해당 촬영에 배정된 작가가 아닙니다.');
+        } else {
+          const schedule = state.manualSchedules[targetId];
+          if (!schedule?.active) throw new Error('수동 일정을 찾을 수 없습니다.');
+          if (!schedule.staffIds.includes(staffId)) throw new Error('해당 일정에 배정된 작가가 아닙니다.');
+        }
+        emit('crm_staff_payout_set', {
+          targetType,
+          targetId,
+          staffId,
+          paid,
+          paidAt: paid ? currentSeoulDay(at) : null,
+        });
       } else {
         throw new Error('지원하지 않는 작가 관리 작업입니다.');
       }

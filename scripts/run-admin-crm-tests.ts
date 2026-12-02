@@ -115,3 +115,31 @@ test('월별 예약은 본식월과 최초 계약서 발송월을 구분하고 �
  const c=projectAdminCrm([event('import','contract_registered',{id:'drive_DM_20261219_V29X',number:'DM-20261219-V29X',coupleId:'test',groom:'A',bride:'B',weddingDate:'2026-12-19',status:'active',total:1300000,deposit:300000,paid:300000})]).contracts[0];
  assert.equal(c.bookingDate,'2026-10-16');
 });
+
+import { projectStaff, staffPayoutKey, staffPayoutStatus } from '../src/lib/admin/staff';
+test('작가 촬영 페이 지급 토글 및 날짜 경과별 지급 상태 계산', () => {
+  const events: Event[] = [
+    event('s1', 'crm_staff_created', { id: 'staff_1', username: 'kim', displayName: '김작가', passwordHash: 'h', active: true }),
+    event('s2', 'crm_staff_created', { id: 'staff_2', username: 'lee', displayName: '이작가', passwordHash: 'h', active: true }),
+    event('a1', 'crm_staff_assignment_set', { contractId: 'c1', staffIds: ['staff_1', 'staff_2'] }),
+    event('m1', 'crm_staff_manual_schedule_created', { id: 'manual_1', title: '수동 촬영', date: '2026-11-28', time: '11:00', venue: '홀', details: '', contact: '', staffIds: ['staff_1'] }),
+    event('p1', 'crm_staff_payout_set', { targetType: 'contract', targetId: 'c1', staffId: 'staff_1', paid: true, paidAt: '2026-12-01' }, '2026-12-01T09:00:00.000Z'),
+    event('p2', 'crm_staff_payout_set', { targetType: 'manual', targetId: 'manual_1', staffId: 'staff_1', paid: true }, '2026-12-01T10:00:00.000Z'),
+    event('p3', 'crm_staff_payout_set', { targetType: 'manual', targetId: 'manual_1', staffId: 'staff_1', paid: false, paidAt: null }, '2026-12-02T01:00:00.000Z'),
+  ];
+  const state = projectStaff(events);
+  const k1 = staffPayoutKey('contract', 'c1', 'staff_1');
+  const k2 = staffPayoutKey('contract', 'c1', 'staff_2');
+  const km = staffPayoutKey('manual', 'manual_1', 'staff_1');
+  assert.equal(state.payouts[k1]?.paid, true);
+  assert.equal(state.payouts[k1]?.paidAt, '2026-12-01');
+  assert.equal(state.payouts[k2], undefined);
+  assert.equal(state.payouts[km]?.paid, false);
+  assert.equal(state.payouts[km]?.paidAt, null);
+
+  assert.equal(staffPayoutStatus('2026-12-01', '2026-12-02', true), 'paid');
+  assert.equal(staffPayoutStatus('2026-12-01', '2026-12-02', false), 'unpaid');
+  assert.equal(staffPayoutStatus('2026-12-02', '2026-12-02', false), 'scheduled');
+  assert.equal(staffPayoutStatus('2026-12-10', '2026-12-02', false), 'scheduled');
+  assert.equal(staffPayoutStatus('2026-12-02', '2026-12-02', true), 'paid');
+});
