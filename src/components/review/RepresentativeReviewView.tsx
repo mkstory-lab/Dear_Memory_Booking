@@ -37,11 +37,13 @@ interface RepresentativeReviewViewProps {
 
 interface ManualAdjustmentControlProps {
   manualAmount: number;
+  manualAmountInput: string;
   manualReason: string;
   targetTotalInput: string;
   basePlusOptionsMinusDiscounts: number;
   contractTotal: number;
   onAmountChange: (amount: number) => void;
+  onAmountInputChange: (raw: string) => void;
   onReasonChange: (reason: string) => void;
   onTargetTotalChange: (target: string) => void;
   onReset: () => void;
@@ -49,11 +51,13 @@ interface ManualAdjustmentControlProps {
 
 const ManualAdjustmentControl: React.FC<ManualAdjustmentControlProps> = ({
   manualAmount,
+  manualAmountInput,
   manualReason,
   targetTotalInput,
   basePlusOptionsMinusDiscounts,
   contractTotal,
   onAmountChange,
+  onAmountInputChange,
   onReasonChange,
   onTargetTotalChange,
   onReset,
@@ -122,12 +126,25 @@ const ManualAdjustmentControl: React.FC<ManualAdjustmentControlProps> = ({
           <input
             type="text"
             placeholder="예: -50000, -100000"
-            value={manualAmount ? String(manualAmount) : ''}
+            value={manualAmountInput}
             onChange={(e) => {
-              const raw = e.target.value.replace(/[^0-9-]/g, '');
-              const val = parseInt(raw, 10) || 0;
+              const normalized = e.target.value.replace(/[\u2212\u2013\u2014]/g, '-');
+              const hasLeadingMinus = normalized.trimStart().startsWith('-');
+              const digits = normalized.replace(/[^0-9]/g, '');
+              const nextInput = hasLeadingMinus ? `-${digits}` : digits;
+              onAmountInputChange(nextInput);
+              onTargetTotalChange('');
+              const parsed = digits ? parseInt(digits, 10) : 0;
+              const val = hasLeadingMinus ? -parsed : parsed;
               onAmountChange(val);
-              if (!manualReason) onReasonChange('대표 특별 할인');
+              if (!manualReason && val !== 0) onReasonChange('대표 특별 할인');
+            }}
+            onBlur={() => {
+              if (manualAmount === 0) {
+                onAmountInputChange('');
+              } else {
+                onAmountInputChange(String(manualAmount));
+              }
             }}
             className="w-full h-10 px-3 bg-white border border-[#DFDCD5] focus:border-[#191918] focus:outline-none rounded-xl text-xs text-[#191918] font-semibold tabular-nums"
           />
@@ -154,6 +171,7 @@ const ManualAdjustmentControl: React.FC<ManualAdjustmentControlProps> = ({
                 const targetNum = parseInt(raw, 10);
                 const diff = targetNum - basePlusOptionsMinusDiscounts;
                 onAmountChange(diff);
+                onAmountInputChange(diff !== 0 ? String(diff) : '');
                 if (!manualReason) onReasonChange('대표 특별 금액 조정');
               }
             }}
@@ -198,6 +216,9 @@ export const RepresentativeReviewView: React.FC<RepresentativeReviewViewProps> =
   const [contractNumber, setContractNumber] = useState(initialContractNumber || 'DM-TEMP');
 
   const [manualAmount, setManualAmount] = useState<number>(initialData.manualAdjustment?.amount || 0);
+  const [manualAmountInput, setManualAmountInput] = useState<string>(
+    initialData.manualAdjustment?.amount ? String(initialData.manualAdjustment.amount) : ''
+  );
   const [manualReason, setManualReason] = useState<string>(initialData.manualAdjustment?.reason || '');
   const [targetTotalInput, setTargetTotalInput] = useState<string>('');
 
@@ -733,15 +754,18 @@ export const RepresentativeReviewView: React.FC<RepresentativeReviewViewProps> =
                 <div className="pt-3 border-t border-[#E6E3DC]">
                   <ManualAdjustmentControl
                     manualAmount={manualAmount}
+                    manualAmountInput={manualAmountInput}
                     manualReason={manualReason}
                     targetTotalInput={targetTotalInput}
                     basePlusOptionsMinusDiscounts={basePlusOptionsMinusDiscounts}
                     contractTotal={pricing.contractTotal}
                     onAmountChange={(amt) => setManualAmount(amt)}
+                    onAmountInputChange={(raw) => setManualAmountInput(raw)}
                     onReasonChange={(rsn) => setManualReason(rsn)}
                     onTargetTotalChange={(tgt) => setTargetTotalInput(tgt)}
                     onReset={() => {
                       setManualAmount(0);
+                      setManualAmountInput('');
                       setManualReason('');
                       setTargetTotalInput('');
                     }}
@@ -952,15 +976,18 @@ export const RepresentativeReviewView: React.FC<RepresentativeReviewViewProps> =
               <div className="p-5 border-b border-[#F1EFEA]">
                 <ManualAdjustmentControl
                   manualAmount={manualAmount}
+                  manualAmountInput={manualAmountInput}
                   manualReason={manualReason}
                   targetTotalInput={targetTotalInput}
                   basePlusOptionsMinusDiscounts={basePlusOptionsMinusDiscounts}
                   contractTotal={pricing.contractTotal}
                   onAmountChange={(amt) => setManualAmount(amt)}
+                  onAmountInputChange={(raw) => setManualAmountInput(raw)}
                   onReasonChange={(rsn) => setManualReason(rsn)}
                   onTargetTotalChange={(tgt) => setTargetTotalInput(tgt)}
                   onReset={() => {
                     setManualAmount(0);
+                    setManualAmountInput('');
                     setManualReason('');
                     setTargetTotalInput('');
                   }}
