@@ -274,6 +274,12 @@ export default function DearMemoryV2Page() {
         throw new Error(data.error || '계약정보 제출에 실패했습니다.');
       }
 
+      submissionRef.current = null;
+      try {
+        sessionStorage.removeItem('dm-v2-submission');
+      } catch {
+        // Ignore storage error.
+      }
       navigateStep('success');
     } catch (err: unknown) {
       const message =

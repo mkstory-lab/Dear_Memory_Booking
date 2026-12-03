@@ -106,7 +106,6 @@ export function execute(history: Event[], command: Command, ctx: Context): Event
     requireThat(c.id && c.coupleId && !s.contracts[c.id], '기존 계약의 내부 ID를 유지해 주세요.');
     requireThat(!Object.values(s.contracts).some(x => x.number === c.number), '이미 등록된 계약번호입니다. 기존 고객을 선택해 주세요.');
     requireThat(!Object.values(s.contracts).some(x => x.coupleId === c.coupleId), '이미 등록된 커플입니다. 기존 계약을 선택해 주세요.');
-    requireThat(!Object.values(s.contracts).some(x => (x.identityKeys || []).some(key => c.identityKeys?.includes(key))), '이미 등록된 고객 연락처입니다. 기존 계약을 선택해 주세요.');
     requireThat(c.number !== 'DM-20270516-XJWF' || c.status === 'cancelled', '취소된 계약은 활성 등록할 수 없습니다.');
     requireThat(Number.isSafeInteger(c.total) && c.total >= 0 && Number.isSafeInteger(c.deposit) && c.deposit > 0 && c.deposit <= c.total, '계약금액을 확인해 주세요.');
     requireThat(c.paid === 0 && !c.depositConfirmedAt, '입금은 별도 수동 확인으로 기록합니다.');

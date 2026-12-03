@@ -122,3 +122,14 @@ test('free text discount survives review, sending and code issuance without doub
  assert.equal(Object.keys(s.benefits).length, 0); assert.equal(Object.keys(s.referrals).length, 0);
  assert.equal(calculateContractPrice(managedReview(m.history(),decoded).data).contractTotal, 1200000);
 });
+
+test('repeat submissions with the same customer phone numbers succeed while self-referral remains blocked', async () => {
+ const m = memory(), d = customerData(body);
+ const first = await registerSubmission(m.store, d, 'submission-repeat-001', secret);
+ await sendManagedContract(m.store, verifyApprovalToken(first.token), d, async () => ({ success: true, customerEmailSent: true }));
+ const ownCode = await issueCode(m.store, first.contractId, admin('repeat-issue'));
+ const second = await registerSubmission(m.store, customerData({ ...body, weddingDate: '2028-06-06' }), 'submission-repeat-002', secret);
+ assert.notEqual(second.contractId, first.contractId);
+ assert.equal(Object.keys(project(m.history()).contracts).length, 2);
+ await assert.rejects(registerSubmission(m.store, customerData({ ...body, weddingDate: '2028-07-07', referralCode: ownCode.value }), 'submission-repeat-self', secret), /자기 추천/);
+});
