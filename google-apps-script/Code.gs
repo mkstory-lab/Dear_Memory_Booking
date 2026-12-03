@@ -47,69 +47,196 @@ function doGet(e) {
  * 1. 고객 제출 시 대표 알림 메일 발송
  */
 function handleSubmitContract(payload) {
-  const formData = payload.formData;
+  const formData = payload.formData || {};
   const reviewUrl = payload.reviewUrl || "";
-  
+  const esc = function(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  };
+  const won = function(n) {
+    return Number(n || 0).toLocaleString("ko-KR") + "원";
+  };
+
   const subject = `[DEAR MEMORY] 신규 계약 접수 | ${formData.groomName} · ${formData.brideName} 고객님 (${formData.weddingDate})`;
-  
-  // 추가 옵션 정리 (second_shooter 및 sub_photographer 모두 호환)
-  const optionNames = [];
+
+  const isPlus = formData.productId === "album_plus";
+  const basePrice = isPlus ? 1450000 : 1250000;
+  const productLabel = isPlus ? "화보형 (앨범 3권)" : "실속형 (앨범 1권)";
+
+  const optionRows = [];
+  let optionTotal = 0;
   if (formData.optionIds && Array.isArray(formData.optionIds)) {
-    if (formData.optionIds.indexOf('second_shooter') !== -1 || formData.optionIds.indexOf('sub_photographer') !== -1) {
-      optionNames.push('2인 촬영 (+250,000원)');
+    if (formData.optionIds.indexOf("second_shooter") !== -1 || formData.optionIds.indexOf("sub_photographer") !== -1) {
+      optionTotal += 250000;
+      optionRows.push('<tr><td style="padding: 4px 0; color: #6E6A64;">+ 2인 촬영</td><td style="padding: 4px 0; text-align: right; color: #191918; font-variant-numeric: tabular-nums;">+250,000원</td></tr>');
     }
-    if (formData.optionIds.indexOf('pyebaek') !== -1) {
-      optionNames.push('폐백 촬영 (+100,000원)');
+    if (formData.optionIds.indexOf("pyebaek") !== -1) {
+      optionTotal += 100000;
+      optionRows.push('<tr><td style="padding: 4px 0; color: #6E6A64;">+ 폐백 촬영</td><td style="padding: 4px 0; text-align: right; color: #191918; font-variant-numeric: tabular-nums;">+100,000원</td></tr>');
     }
   }
-  const optionsText = optionNames.length > 0 ? optionNames.join(', ') : '선택 없음';
+  const optionsHtml = optionRows.length > 0
+    ? optionRows.join("")
+    : '<tr><td style="padding: 4px 0; color: #8C8881;">추가 옵션</td><td style="padding: 4px 0; text-align: right; color: #8C8881;">없음</td></tr>';
 
-  // 즉시 할인 정리
-  const discountNames = [];
+  let isSunday = false;
   if (formData.weddingDate) {
-    var parts = formData.weddingDate.split('-');
+    const parts = String(formData.weddingDate).split("-");
     if (parts.length === 3) {
-      var d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-      if (d.getDay() === 0) discountNames.push('일요일 예식 할인 (-100,000원)');
+      const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+      if (d.getDay() === 0) isSunday = true;
     }
+  }
+
+  let discountTotal = 0;
+  const discountRows = [];
+  if (isSunday) {
+    discountTotal += 100000;
+    discountRows.push('<tr><td style="padding: 4px 0; color: #8E795E;">일요일 예식 프로모션</td><td style="padding: 4px 0; text-align: right; color: #8E795E; font-weight: 600; font-variant-numeric: tabular-nums;">-100,000원</td></tr>');
   }
   if (formData.partnerDiscount) {
-    discountNames.push('짝꿍 할인 ' + (formData.partnerName ? '(' + formData.partnerName + ')' : '') + ' (-50,000원)');
+    discountTotal += 50000;
+    discountRows.push(`<tr><td style="padding: 4px 0; color: #8E795E;">짝꿍 추천 할인${formData.partnerName ? " (" + esc(formData.partnerName) + ")" : ""}</td><td style="padding: 4px 0; text-align: right; color: #8E795E; font-weight: 600; font-variant-numeric: tabular-nums;">-50,000원</td></tr>`);
   }
   if (formData.portfolioConsent) {
-    discountNames.push('사진 공개 감사 할인 (-100,000원)');
+    discountTotal += 100000;
+    discountRows.push('<tr><td style="padding: 4px 0; color: #8E795E;">사진 공개 감사 할인</td><td style="padding: 4px 0; text-align: right; color: #8E795E; font-weight: 600; font-variant-numeric: tabular-nums;">-100,000원</td></tr>');
   }
-  const discountsText = discountNames.length > 0 ? discountNames.join(', ') : '적용 없음';
+
+  const manualAdj = formData.manualAdjustment && formData.manualAdjustment.amount ? Number(formData.manualAdjustment.amount) : 0;
+  if (manualAdj !== 0) {
+    discountRows.push(`<tr><td style="padding: 4px 0; color: #8E795E;">${esc((formData.manualAdjustment && formData.manualAdjustment.reason) || "대표 수동 조정")}</td><td style="padding: 4px 0; text-align: right; color: #8E795E; font-weight: 600; font-variant-numeric: tabular-nums;">${manualAdj > 0 ? "+" : ""}${won(manualAdj)}</td></tr>`);
+  }
+
+  const contractTotal = Math.max(0, basePrice + optionTotal - discountTotal + manualAdj);
+  const depositAmount = 300000;
+  const balanceAmount = Math.max(0, contractTotal - depositAmount);
+  const cashbackTotal = (formData.reviewContractCashback ? 50000 : 0) + (formData.reviewMainCashback ? 50000 : 0);
+
+  const familySummary = [
+    formData.groomFamilyMembers ? "신랑(" + formData.groomFamilyMembers + ")" : "",
+    formData.brideFamilyMembers ? "신부(" + formData.brideFamilyMembers + ")" : "",
+  ].filter(Boolean).join(" / ");
+
+  const snsSummary = [
+    formData.instagramId ? "인스타 @" + String(formData.instagramId).replace(/^@/, "") : "",
+    formData.blogUrl ? "블로그 " + formData.blogUrl : "",
+  ].filter(Boolean).join(" / ");
+
+  const weddingDateFormatted = String(formData.weddingDate || "").replace(/-/g, ".");
 
   const htmlBody = `
-    <div style="font-family: 'Apple SD Gothic Neo', Pretendard, sans-serif; max-width: 600px; margin: 0 auto; padding: 30px; color: #322A1B; background: #FAF8F5; border: 1px solid #EBE3D5; border-radius: 16px;">
-      <div style="border-bottom: 2px solid #322A1B; padding-bottom: 12px; margin-bottom: 20px;">
-        <span style="font-size: 11px; font-weight: bold; color: #8F7A56; letter-spacing: 0.2em; text-transform: uppercase;">DEAR MEMORY FOR BOOKING</span>
-        <h2 style="font-size: 20px; font-weight: bold; color: #322A1B; margin: 6px 0 0 0;">신규 본식스냅 계약정보가 접수되었습니다</h2>
-      </div>
-      
-      <div style="background: #FFFFFF; border: 1px solid #EBE3D5; border-radius: 12px; padding: 20px; margin-bottom: 24px; font-size: 13px; line-height: 1.8;">
-        <p style="margin: 0;"><strong>신랑·신부:</strong> ${formData.groomName} ❤️ ${formData.brideName}</p>
-        <p style="margin: 0;"><strong>예식일시:</strong> ${formData.weddingDate} ${formData.weddingTime}</p>
-        <p style="margin: 0;"><strong>예식장소:</strong> ${formData.weddingVenue} ${formData.weddingHall}</p>
-        <p style="margin: 0;"><strong>연락처:</strong> 신랑 ${formData.groomPhone} / 신부 ${formData.bridePhone}</p>
-        <p style="margin: 0;"><strong>고객 이메일:</strong> ${formData.email}</p>
-        <p style="margin: 0;"><strong>선택 상품:</strong> ${formData.productId === 'album_plus' ? '화보형 (대표 추천 · 1,450,000원)' : '실속형 (1,250,000원)'}</p>
-        <p style="margin: 0;"><strong>추가 옵션:</strong> ${optionsText}</p>
-        <p style="margin: 0;"><strong>즉시 할인:</strong> ${discountsText}</p>
-      </div>
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin: 0; padding: 24px 12px; background-color: #FAFAF8; font-family: -apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo', sans-serif; color: #191918; line-height: 1.6;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 540px; background-color: #FFFFFF; border: 1px solid #E6E3DC; border-radius: 16px; overflow: hidden; border-collapse: separate; border-spacing: 0;">
+          <tr>
+            <td style="background-color: #191918; padding: 26px 24px; text-align: center;">
+              <p style="margin: 0 0 6px 0; font-size: 11px; letter-spacing: 3px; color: #8E795E; font-weight: 600; text-transform: uppercase;">WEDDING PHOTOGRAPHY</p>
+              <h1 style="margin: 0; font-size: 20px; color: #FFFFFF; font-weight: 600; letter-spacing: 4px;">DEAR MEMORY</h1>
+              <p style="margin: 8px 0 0 0; font-size: 13px; color: #CFCBC3;">신규 본식스냅 계약정보가 접수되었습니다.</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #F6F5F1; border-bottom: 1px solid #E6E3DC; padding: 20px 24px; text-align: center;">
+              <span style="display: inline-block; padding: 3px 10px; background-color: #FFFFFF; border: 1px solid #E6E3DC; color: #8E795E; border-radius: 999px; font-size: 11px; font-weight: 600; margin-bottom: 8px;">신규 접수</span>
+              <h2 style="margin: 0 0 4px 0; font-size: 19px; color: #191918; font-weight: 600;">${esc(formData.groomName)} &middot; ${esc(formData.brideName)} 고객님</h2>
+              <p style="margin: 0; font-size: 14px; color: #57534E; font-weight: 500;">${esc(weddingDateFormatted)}${isSunday ? " (일)" : ""} ${esc(formData.weddingTime)}</p>
+              <p style="margin: 2px 0 0 0; font-size: 13px; color: #78746E;">${esc(formData.weddingVenue)} ${esc(formData.weddingHall)}</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #FAFAF8; border: 1px solid #ECEAE4; border-radius: 12px; border-collapse: separate; border-spacing: 0; margin-bottom: 20px;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px; border-collapse: collapse;">
+                      <tr><td style="padding: 3px 0; color: #8C8881; width: 92px;">신랑 연락처</td><td style="padding: 3px 0; color: #191918; font-weight: 500; text-align: right;">${esc(formData.groomPhone)}</td></tr>
+                      <tr><td style="padding: 3px 0; color: #8C8881;">신부 연락처</td><td style="padding: 3px 0; color: #191918; font-weight: 500; text-align: right;">${esc(formData.bridePhone)}</td></tr>
+                      <tr><td style="padding: 3px 0; color: #8C8881;">수신 이메일</td><td style="padding: 3px 0; color: #191918; font-weight: 600; text-align: right;">${esc(formData.email)}</td></tr>
+                      ${formData.makeupLocation ? `<tr><td style="padding: 3px 0; color: #8C8881;">메이크업 샵</td><td style="padding: 3px 0; color: #191918; text-align: right;">${esc(formData.makeupLocation)}</td></tr>` : ""}
+                      ${familySummary ? `<tr><td style="padding: 3px 0; color: #8C8881;">직계 가족</td><td style="padding: 3px 0; color: #191918; text-align: right;">${esc(familySummary)}</td></tr>` : ""}
+                      ${formData.referralSource ? `<tr><td style="padding: 3px 0; color: #8C8881;">알게 된 경로</td><td style="padding: 3px 0; color: #191918; text-align: right;">${esc(formData.referralSource)}</td></tr>` : ""}
+                      ${snsSummary ? `<tr><td style="padding: 3px 0; color: #8C8881;">SNS 계정</td><td style="padding: 3px 0; color: #191918; text-align: right;">${esc(snsSummary)}</td></tr>` : ""}
+                    </table>
+                  </td>
+                </tr>
+              </table>
 
-      <div style="text-align: center; margin: 30px 0;">
-        <a href="${reviewUrl}" style="display: inline-block; padding: 14px 32px; background: #322A1B; color: #FAF8F5; text-decoration: none; font-size: 14px; font-weight: bold; border-radius: 10px;">
-          계약서 검토 및 최종 발송하기 →
-        </a>
-      </div>
+              <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: 600; letter-spacing: 1px; color: #8E795E; text-transform: uppercase;">선택 상품 및 금액 정산</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border: 1px solid #E6E3DC; border-radius: 12px; border-collapse: separate; border-spacing: 0; margin-bottom: 20px;">
+                <tr>
+                  <td style="padding: 16px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px; border-collapse: collapse;">
+                      <tr>
+                        <td style="padding: 4px 0; color: #191918; font-weight: 600;">${esc(productLabel)}</td>
+                        <td style="padding: 4px 0; text-align: right; color: #191918; font-weight: 600; font-variant-numeric: tabular-nums;">${won(basePrice)}</td>
+                      </tr>
+                      ${optionsHtml}
+                      ${discountRows.join("")}
+                      <tr><td colspan="2" style="padding-top: 10px; border-bottom: 1px solid #191918;"></td></tr>
+                      <tr>
+                        <td style="padding: 12px 0 4px 0; font-size: 14px; font-weight: 600; color: #191918;">최종 계약금액</td>
+                        <td style="padding: 12px 0 4px 0; text-align: right; font-size: 18px; font-weight: 700; color: #191918; font-variant-numeric: tabular-nums;">${won(contractTotal)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 2px 0; font-size: 12px; color: #78746E;">계약금 / 잔금</td>
+                        <td style="padding: 2px 0; text-align: right; font-size: 12px; color: #57534E; font-variant-numeric: tabular-nums;">${won(depositAmount)} / ${won(balanceAmount)}</td>
+                      </tr>
+                      ${cashbackTotal > 0 ? `<tr><td style="padding: 6px 0 0 0; font-size: 12px; color: #8E795E;">후기 이벤트 페이백 예정</td><td style="padding: 6px 0 0 0; text-align: right; font-size: 12px; font-weight: 600; color: #8E795E; font-variant-numeric: tabular-nums;">최대 ${won(cashbackTotal)}</td></tr>` : ""}
+                    </table>
+                  </td>
+                </tr>
+              </table>
 
-      <p style="font-size: 11px; color: #8F7A56; text-align: center; margin: 0;">
-        위 버튼을 클릭하시면 대표 검토 화면에서 특약 수정 및 PDF 계약서를 확인 후 즉시 발송하실 수 있습니다.
-      </p>
-    </div>
-  `;
+              ${(formData.shootRequestNotes || formData.retouchRequestNotes || formData.requestNotes) ? `
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #FAFAF8; border: 1px solid #ECEAE4; border-radius: 12px; border-collapse: separate; border-spacing: 0; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 14px 16px; font-size: 12px; color: #191918;">
+                    <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: #8E795E; text-transform: uppercase;">고객 요청사항</p>
+                    ${formData.shootRequestNotes ? `<p style="margin: 0 0 8px 0; color: #191918; white-space: pre-wrap;"><strong style="color: #78746E;">촬영:</strong> ${esc(formData.shootRequestNotes)}</p>` : ""}
+                    ${formData.retouchRequestNotes ? `<p style="margin: 0 0 8px 0; color: #191918; white-space: pre-wrap;"><strong style="color: #78746E;">보정:</strong> ${esc(formData.retouchRequestNotes)}</p>` : ""}
+                    ${formData.requestNotes ? `<p style="margin: 0; color: #191918; white-space: pre-wrap;"><strong style="color: #78746E;">기타:</strong> ${esc(formData.requestNotes)}</p>` : ""}
+                  </td>
+                </tr>
+              </table>` : ""}
+
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse;">
+                <tr>
+                  <td align="center">
+                    <a href="${esc(reviewUrl)}" style="display: block; width: 100%; box-sizing: border-box; background-color: #191918; color: #FFFFFF; text-decoration: none; padding: 15px 20px; font-size: 14px; font-weight: 600; border-radius: 12px; text-align: center;">
+                      계약서 검토 및 최종 발송하기 &rarr;
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="padding-top: 10px; font-size: 11px; color: #8C8881;">
+                    위 버튼을 누르시면 대표 검토 화면에서 내용 확인·수정 후 최종 계약서 PDF를 발송하실 수 있습니다.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #FAFAF8; padding: 16px 24px; text-align: center; border-top: 1px solid #ECEAE4; font-size: 11px; color: #8C8881;">
+              DEAR MEMORY FOR BOOKING
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `.trim();
 
   const targetEmail = (payload.targetEmail || "").trim() || REP_EMAIL;
 
@@ -130,6 +257,17 @@ function handleSubmitContract(payload) {
 function handleApproveAndSend(payload) {
   const { updatedData, pdfBase64, jpgBase64, contractNumber } = payload;
   const data = updatedData;
+  const esc = function(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  };
+  const won = function(n) {
+    return Number(n || 0).toLocaleString("ko-KR") + "원";
+  };
 
   const subject = `[DEAR MEMORY] 본식스냅 촬영 계약서 안내 (${data.groomName} · ${data.brideName} 고객님)`;
   
@@ -148,44 +286,106 @@ function handleApproveAndSend(payload) {
     }
   }
 
-  // 고객 메일 발송 (PDF 첨부 + 신랑·신부 사이에 ❤️ 빨간 하트 적용)
+  const isPlus = data.productId === "album_plus";
+  const basePrice = isPlus ? 1450000 : 1250000;
+  let optionTotal = 0;
+  const optionLabels = [];
+  if (data.optionIds && Array.isArray(data.optionIds)) {
+    if (data.optionIds.indexOf("second_shooter") !== -1 || data.optionIds.indexOf("sub_photographer") !== -1) {
+      optionTotal += 250000;
+      optionLabels.push("2인 촬영");
+    }
+    if (data.optionIds.indexOf("pyebaek") !== -1) {
+      optionTotal += 100000;
+      optionLabels.push("폐백 촬영");
+    }
+  }
+  let isSunday = false;
+  if (data.weddingDate) {
+    const parts = String(data.weddingDate).split("-");
+    if (parts.length === 3) {
+      const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+      if (d.getDay() === 0) isSunday = true;
+    }
+  }
+  const discountTotal = (isSunday ? 100000 : 0) + (data.partnerDiscount ? 50000 : 0) + (data.portfolioConsent ? 100000 : 0);
+  const manualAdj = data.manualAdjustment && data.manualAdjustment.amount ? Number(data.manualAdjustment.amount) : 0;
+  const contractTotal = Math.max(0, basePrice + optionTotal - discountTotal + manualAdj);
+  const balanceAmount = Math.max(0, contractTotal - 300000);
+  const weddingDateFormatted = String(data.weddingDate || "").replace(/-/g, ".");
+
+  // 고객 메일 발송 (PDF 첨부 · V2 에디토리얼 톤)
   const customerHtml = `
-    <div style="font-family: 'Apple SD Gothic Neo', Pretendard, sans-serif; max-width: 600px; margin: 0 auto; padding: 30px; color: #322A1B; background: #FAF8F5; border: 1px solid #EBE3D5; border-radius: 16px;">
-      <div style="border-bottom: 2px solid #322A1B; padding-bottom: 12px; margin-bottom: 20px;">
-        <span style="font-size: 11px; font-weight: bold; color: #8F7A56; letter-spacing: 0.2em; text-transform: uppercase;">DEAR MEMORY</span>
-        <h2 style="font-size: 20px; font-weight: bold; color: #322A1B; margin: 6px 0 0 0;">본식스냅 촬영 계약서 안내</h2>
-      </div>
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin: 0; padding: 24px 12px; background-color: #FAFAF8; font-family: -apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo', sans-serif; color: #191918; line-height: 1.6;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 540px; background-color: #FFFFFF; border: 1px solid #E6E3DC; border-radius: 16px; overflow: hidden; border-collapse: separate; border-spacing: 0;">
+          <tr>
+            <td style="background-color: #191918; padding: 28px 24px; text-align: center;">
+              <p style="margin: 0 0 6px 0; font-size: 11px; letter-spacing: 3px; color: #8E795E; font-weight: 600; text-transform: uppercase;">WEDDING PHOTOGRAPHY</p>
+              <h1 style="margin: 0; font-size: 20px; color: #FFFFFF; font-weight: 600; letter-spacing: 4px;">DEAR MEMORY</h1>
+              <p style="margin: 8px 0 0 0; font-size: 13px; color: #CFCBC3;">본식스냅 촬영 계약서 안내</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 26px 24px;">
+              <p style="font-size: 15px; margin: 0 0 10px 0; color: #191918; font-weight: 600;">
+                안녕하세요, ${esc(data.groomName)} &middot; ${esc(data.brideName)} 고객님.
+              </p>
+              <p style="font-size: 13px; color: #6E6A64; margin: 0 0 22px 0; line-height: 1.7;">
+                디어메모리와 함께 소중한 첫걸음을 맺어주셔서 진심으로 감사드립니다.<br/>
+                신청해 주신 본식스냅 촬영 계약서를 첨부 파일(PDF)로 발행하여 전달드립니다.
+              </p>
 
-      <p style="font-size: 14px; line-height: 1.7; margin-bottom: 16px;">
-        안녕하세요, <strong>${data.groomName} ❤️ ${data.brideName}</strong> 고객님.<br/>
-        디어메모리와 함께 소중한 첫걸음을 맺어주셔서 진심으로 감사드립니다.
-      </p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #FAFAF8; border: 1px solid #ECEAE4; border-radius: 12px; border-collapse: separate; border-spacing: 0; margin-bottom: 18px;">
+                <tr>
+                  <td style="padding: 16px 18px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px; border-collapse: collapse;">
+                      <tr><td style="padding: 4px 0; color: #8C8881; width: 92px;">계약 번호</td><td style="padding: 4px 0; text-align: right; font-weight: 600; color: #191918; font-variant-numeric: tabular-nums;">${esc(contractNumber)}</td></tr>
+                      <tr><td style="padding: 4px 0; color: #8C8881;">예식 일시</td><td style="padding: 4px 0; text-align: right; font-weight: 500; color: #191918;">${esc(weddingDateFormatted)} ${esc(data.weddingTime)}</td></tr>
+                      <tr><td style="padding: 4px 0; color: #8C8881;">웨딩홀</td><td style="padding: 4px 0; text-align: right; font-weight: 500; color: #191918;">${esc(data.weddingVenue)} ${esc(data.weddingHall)}</td></tr>
+                      <tr><td style="padding: 4px 0; color: #8C8881;">선택 상품</td><td style="padding: 4px 0; text-align: right; font-weight: 500; color: #191918;">${isPlus ? "화보형 (대표 추천)" : "실속형"}</td></tr>
+                      ${optionLabels.length > 0 ? `<tr><td style="padding: 4px 0; color: #8C8881;">추가 옵션</td><td style="padding: 4px 0; text-align: right; color: #191918;">${esc(optionLabels.join(", "))}</td></tr>` : ""}
+                      <tr><td colspan="2" style="padding-top: 8px; border-bottom: 1px solid #191918;"></td></tr>
+                      <tr><td style="padding: 12px 0 0 0; color: #191918; font-weight: 600;">최종 계약금액</td><td style="padding: 12px 0 0 0; text-align: right; font-size: 17px; font-weight: 700; color: #191918; font-variant-numeric: tabular-nums;">${won(contractTotal)}</td></tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
 
-      <div style="background: #FFFFFF; border: 1px solid #EBE3D5; border-radius: 12px; padding: 20px; margin-bottom: 20px; font-size: 13px; line-height: 1.8;">
-        <p style="margin: 0;"><strong>계약번호:</strong> ${contractNumber}</p>
-        <p style="margin: 0;"><strong>예식일시:</strong> ${data.weddingDate} ${data.weddingTime}</p>
-        <p style="margin: 0;"><strong>예식장소:</strong> ${data.weddingVenue} ${data.weddingHall}</p>
-        <p style="margin: 0;"><strong>선택상품:</strong> ${data.productId === 'album_plus' ? '화보형 (대표 추천)' : '실속형'}</p>
-        ${data.optionIds && data.optionIds.length > 0 ? `<p style="margin: 0;"><strong>추가옵션:</strong> ${data.optionIds.map(function(o){ return (o === 'second_shooter' || o === 'sub_photographer') ? '2인 촬영(+25만)' : o === 'pyebaek' ? '폐백 촬영(+10만)' : o; }).join(', ')}</p>` : ''}
-      </div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #FFFFFF; border: 1px solid #E6E3DC; border-radius: 12px; border-collapse: separate; border-spacing: 0; margin-bottom: 18px;">
+                <tr>
+                  <td style="padding: 16px 18px; font-size: 12px; color: #57534E; line-height: 1.7;">
+                    <p style="margin: 0 0 6px 0; font-size: 13px; color: #191918; font-weight: 600;">계약금 입금 및 일정 확정 안내</p>
+                    <p style="margin: 0 0 3px 0;">&bull; 첨부된 공식 PDF 계약서 내용 및 약관을 먼저 확인해 주세요.</p>
+                    <p style="margin: 0 0 3px 0;">&bull; <strong style="color: #191918;">계약금 300,000원</strong> 입금 확인 시 예식 스케줄이 최종 확정됩니다. (72시간 이내 취소 시 전액 환불)</p>
+                    <p style="margin: 0;">&bull; 잔금 <strong style="color: #191918;">${won(balanceAmount)}</strong>은 예식 1주일 전까지 입금해 주시면 됩니다.</p>
+                  </td>
+                </tr>
+              </table>
 
-      <div style="background: #F5F1EA; border-radius: 12px; padding: 18px; margin-bottom: 24px; font-size: 12px; line-height: 1.7; color: #6E5C3D;">
-        <p style="margin: 0; font-weight: bold; color: #322A1B; font-size: 13px; margin-bottom: 6px;">[계약금 입금 및 일정 확정 안내]</p>
-        <p style="margin: 0;">• 첨부된 공식 PDF 계약서 내용을 확인해 주시기 바랍니다.</p>
-        <p style="margin: 0;">• 계약금(300,000원) 입금 확인 시 스케줄이 최종 마감/확정됩니다.</p>
-        <p style="margin: 0;">• 72시간 이내 취소 시 계약금 100% 전액 안심 환불 보장됩니다.</p>
-      </div>
-
-      <p style="font-size: 13px; line-height: 1.7; text-align: center; color: #322A1B; font-weight: bold; margin: 24px 0 10px 0;">
-        두 분의 가장 찬란한 순간을 정성껏 담아내겠습니다.<br/>
-        감사합니다.
-      </p>
-
-      <div style="text-align: center; border-top: 1px solid #EBE3D5; padding-top: 16px; margin-top: 20px; font-size: 11px; color: #8F7A56;">
-        <p style="margin: 0;">DEAR MEMORY • 웨딩 본식스냅 전문 스튜디오</p>
-      </div>
-    </div>
-  `;
+              <p style="font-size: 13px; line-height: 1.7; text-align: center; color: #191918; font-weight: 600; margin: 18px 0 6px 0;">
+                두 분의 가장 찬란한 순간을 정성껏 담아내겠습니다.<br/>감사합니다.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #FAFAF8; padding: 18px 24px; text-align: center; border-top: 1px solid #ECEAE4; font-size: 12px; color: #8C8881;">
+              <p style="margin: 0 0 3px 0; font-weight: 600; color: #191918;">DEAR MEMORY</p>
+              <p style="margin: 0;">웨딩 본식스냅 전문 스튜디오 &bull; 문의 010-4822-2615</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `.trim();
 
   const mailOptions = {
     htmlBody: customerHtml,

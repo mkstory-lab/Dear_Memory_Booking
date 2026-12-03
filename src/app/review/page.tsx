@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Header } from '@/components/ui/Header';
 import { RepresentativeReviewView } from '@/components/review/RepresentativeReviewView';
 import { ContractFormData, PriceCalculationResult } from '@/types/contract';
 import { AlertTriangle, Loader2 } from 'lucide-react';
@@ -27,7 +26,9 @@ function ReviewPageContent() {
     // 서버로 GET 요청하여 토큰 복호화 및 데이터 조회 (주의: 절대 발송 처리 안 됨!)
     const fetchContractDetails = async () => {
       try {
-        const url = token ? `/api/review-contract?token=${encodeURIComponent(token)}` : '/api/review-contract';
+        const url = token
+          ? `/api/review-contract?token=${encodeURIComponent(token)}`
+          : '/api/review-contract';
         const res = await fetch(url);
         const result = await res.json();
 
@@ -55,39 +56,49 @@ function ReviewPageContent() {
   }, [token]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5]">
-      {/* 간결한 브랜드 헤더 */}
-      <Header
-        title="계약서 발송 확인"
-        subtitle="접수된 신규 계약정보를 확인하고 최종 계약서를 발송합니다."
-      />
+    <div className="min-h-screen flex flex-col bg-[#FAFAF8] text-[#191918] antialiased">
+      {/* V2 미니멀 브랜드 헤더 */}
+      <header className="bg-[#FAFAF8]/95 backdrop-blur border-b border-[#ECEAE4] sticky top-0 z-30">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-[15px] font-semibold tracking-[0.22em] text-[#191918]">
+              DEAR MEMORY
+            </span>
+            <span className="text-xs text-[#8C8881] hidden sm:inline">
+              Wedding Photography
+            </span>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-[#F3F1EC] text-[#57534E] text-xs font-medium shrink-0">
+            계약서 검토 · 발송
+          </span>
+        </div>
+      </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8">
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-6 py-7 sm:py-8">
         {loading ? (
-          <div className="py-20 flex flex-col items-center justify-center space-y-3 text-[#8F7A56]">
-            <Loader2 className="w-8 h-8 animate-spin" />
+          <div className="py-20 flex flex-col items-center justify-center space-y-3 text-[#8C8881]">
+            <Loader2 className="w-7 h-7 animate-spin text-[#191918]" />
             <p className="text-xs">보안 토큰을 검증하고 계약정보를 불러오는 중입니다...</p>
           </div>
         ) : error ? (
-          <div className="max-w-md mx-auto my-12 p-6 bg-white border border-red-200 rounded-2xl shadow-sm text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-red-50 text-red-500 flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-6 h-6" />
+          <div className="max-w-md mx-auto my-12 p-6 bg-white border border-[#F2C9C2] rounded-2xl text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-[#FDF2F0] text-[#B84A39] flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-[#322A1B]">확인 링크 접근 오류</h3>
-            <p className="text-xs text-[#6E5C3D] leading-relaxed">{error}</p>
+            <h3 className="text-base font-semibold text-[#191918]">확인 링크 접근 오류</h3>
+            <p className="text-xs text-[#6E6A64] leading-relaxed break-keep">{error}</p>
           </div>
         ) : contractData ? (
           <>
             {contractData.isPreviewMode && (
-              <div className="mb-6 p-4 bg-[#F5F1EA] border border-[#DDD1BD] rounded-xl flex items-center justify-between text-xs text-[#6E5C3D]">
-                <div className="flex items-center gap-2.5">
-                  <span className="px-2 py-0.5 bg-[#322A1B] text-[#FAF8F5] font-bold rounded text-[11px] shrink-0">
-                    화면 테스트 모드
-                  </span>
-                  <span>
-                    이메일 승인 링크 없이 <strong>/review</strong> 주소로 직접 접속하셨습니다. 화면 기능 점검 및 PDF 계약서 다운로드 테스트를 위해 <strong>강태양 · 이지은</strong> 고객님의 계약 데이터로 표시됩니다.
-                  </span>
-                </div>
+              <div className="mb-6 p-4 bg-white border border-[#E6E3DC] rounded-2xl flex items-start gap-2.5 text-xs text-[#6E6A64]">
+                <span className="px-2 py-0.5 bg-[#191918] text-white font-semibold rounded text-[11px] shrink-0">
+                  화면 테스트 모드
+                </span>
+                <span className="leading-relaxed break-keep">
+                  이메일 승인 링크 없이 <strong>/review</strong> 주소로 직접 접속하셨습니다. 화면 점검 및 PDF 테스트를 위해{' '}
+                  <strong className="text-[#191918]">강태양 · 이지은</strong> 고객님의 샘플 데이터로 표시됩니다.
+                </span>
               </div>
             )}
             <RepresentativeReviewView
@@ -103,9 +114,9 @@ function ReviewPageContent() {
         ) : null}
       </main>
 
-      {/* 푸터 */}
-      <footer className="border-t border-[#EBE3D5] py-6 text-center text-xs text-[#8F7A56]">
-        <p>DEAR MEMORY FOR BOOKING &bull; 한민규 대표 전용 승인 페이지</p>
+      {/* V2 미니멀 푸터 */}
+      <footer className="border-t border-[#ECEAE4] py-8 bg-[#FAFAF8] text-center text-xs text-[#8C8881]">
+        <p>DEAR MEMORY FOR BOOKING &bull; 대표 전용 승인 페이지</p>
       </footer>
     </div>
   );
@@ -115,8 +126,8 @@ export default function ReviewPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#FAF8F5] text-[#8F7A56]">
-          <Loader2 className="w-8 h-8 animate-spin" />
+        <div className="min-h-screen flex items-center justify-center bg-[#FAFAF8] text-[#191918]">
+          <Loader2 className="w-7 h-7 animate-spin" />
         </div>
       }
     >
