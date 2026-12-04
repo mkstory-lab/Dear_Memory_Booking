@@ -262,6 +262,7 @@ export default function DearMemoryV2Page() {
 
       const res = await fetch('/api/submit-contract', {
         method: 'POST',
+        keepalive: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...payloadData,
