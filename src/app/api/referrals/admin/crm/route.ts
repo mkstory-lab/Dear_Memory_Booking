@@ -236,6 +236,26 @@ export async function POST(request: NextRequest) {
         const event: Event = { id: `${id}:crm`, requestId: id, actor: user, at, reason: '통합 관리자 고객 정보 수정', type: 'crm_customer_updated', data };
         return { events: [event], result: true };
       }
+      if (command.type === 'delete_contract') {
+        if (contract.paid > 0) throw new Error('입금 내역이 있는 계약은 삭제할 수 없습니다.');
+        const reason = String(command.reason || '관리자 테스트 계약 삭제').trim().slice(0, 200) || '관리자 테스트 계약 삭제';
+        const events: Event[] = [];
+        if (contract.status !== 'cancelled') {
+          events.push(...execute(history, { type: 'cancel', contractId: targetId }, { requestId: `${id}:cancel`, actor: user, role: 'admin', at, reason }));
+        }
+        if (!history.some(event => event.type === 'crm_contract_deleted' && event.data?.contractId === targetId)) {
+          events.push({
+            id: `${id}:delete`,
+            requestId: id,
+            actor: user,
+            at,
+            reason,
+            type: 'crm_contract_deleted',
+            data: { contractId: targetId },
+          });
+        }
+        return { events, result: true };
+      }
       if (contract.status === 'cancelled') throw new Error('취소된 계약의 입금 상태는 변경할 수 없습니다.');
       if (command.type === 'confirm_deposit') {
         return { events: execute(history, { type: 'deposit', contractId: targetId }, { requestId: id, actor: user, role: 'admin', at, reason: '통합 관리자에서 계약금 입금 확인' }), result: true };

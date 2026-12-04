@@ -151,7 +151,13 @@ export function projectAdminCrm(events: Event[]): AdminCrmSnapshot {
       .map(referral => [referral.sourceContractId as string, referral.code]),
   );
 
-  const contracts = Object.values(state.contracts).map(contract => {
+  const deletedContractIds = new Set(
+    events
+      .filter(event => event.type === 'crm_contract_deleted' && typeof event.data?.contractId === 'string')
+      .map(event => event.data.contractId as string),
+  );
+
+  const contracts = Object.values(state.contracts).filter(contract => !deletedContractIds.has(contract.id)).map(contract => {
     const data = contractData(events, state, contract.id);
     const registered = events.find(event => event.type === 'contract_registered' && event.data?.id === contract.id);
     const delivery = latest(events, 'contract_delivery_result', contract.id);

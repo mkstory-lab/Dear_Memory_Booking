@@ -143,3 +143,14 @@ test('작가 촬영 페이 지급 토글 및 날짜 경과별 지급 상태 계�
   assert.equal(staffPayoutStatus('2026-12-10', '2026-12-02', false), 'scheduled');
   assert.equal(staffPayoutStatus('2026-12-02', '2026-12-02', true), 'paid');
 });
+
+test('crm_contract_deleted hides only deleted contracts while preserving others', () => {
+  const events: Event[] = [
+    event('r1', 'contract_registered', { id: 'keep1', coupleId: 'keep1', number: 'DM-20270501-KEEP', groom: '정상신랑', bride: '정상신부', weddingDate: '2027-05-01', status: 'active', total: 1200000, deposit: 300000, paid: 0 }),
+    event('r2', 'contract_registered', { id: 'del1', coupleId: 'del1', number: 'DM-20261220-DEL1', groom: 'ㄴ', bride: 'ㄹ', weddingDate: '2026-12-20', status: 'active', total: 1150000, deposit: 300000, paid: 0 }),
+    event('d1', 'crm_contract_deleted', { contractId: 'del1' }),
+  ];
+  const contracts = projectAdminCrm(events).contracts;
+  assert.equal(contracts.length, 1);
+  assert.equal(contracts[0].id, 'keep1');
+});
