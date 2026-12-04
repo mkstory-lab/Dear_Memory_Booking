@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { customerData, registerSubmission, managedReview, sendManagedContract, notifySubmission, contactKeys } from '../src/lib/referrals/contractIntegration';
 import { execute, project, remainingBalance, amounts, type Event } from '../src/lib/referrals/ledger';
+import { projectBuddy } from '../src/lib/buddy/ledger';
 import { issueCode, type ReferralStore } from '../src/lib/referrals/issuance';
 import { verifyApprovalToken } from '../src/lib/token';
 import { calculateContractPrice } from '../src/lib/pricing';
@@ -132,4 +133,29 @@ test('repeat submissions with the same customer phone numbers succeed while self
  assert.notEqual(second.contractId, first.contractId);
  assert.equal(Object.keys(project(m.history()).contracts).length, 2);
  await assert.rejects(registerSubmission(m.store, customerData({ ...body, weddingDate: '2028-07-07', referralCode: ownCode.value }), 'submission-repeat-self', secret), /자기 추천/);
+});
+
+test('sendManagedContract auto-issues buddy code into buddy ledger and reuses existing code without duplicates', async () => {
+ const m = memory(), d = customerData(body);
+ const first = await registerSubmission(m.store, d, 'submission-buddy-001', secret);
+ let issuedCode = '';
+ await sendManagedContract(m.store, verifyApprovalToken(first.token), d, async (_data, _num, buddyCode) => {
+  issuedCode = buddyCode || '';
+  return { success: true, customerEmailSent: true };
+ });
+ assert.match(issuedCode, /^270606-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+ let buddyState = projectBuddy(m.history());
+ assert.equal(Object.keys(buddyState.customers).length, 1);
+ assert.equal(buddyState.codes[issuedCode]?.active, true);
+
+ const second = await registerSubmission(m.store, customerData(body), 'submission-buddy-002', secret);
+ let reusedCode = '';
+ await sendManagedContract(m.store, verifyApprovalToken(second.token), d, async (_data, _num, buddyCode) => {
+  reusedCode = buddyCode || '';
+  return { success: true, customerEmailSent: true };
+ });
+ assert.equal(reusedCode, issuedCode);
+ buddyState = projectBuddy(m.history());
+ assert.equal(Object.keys(buddyState.customers).length, 1);
+ assert.equal(Object.keys(buddyState.codes).length, 1);
 });

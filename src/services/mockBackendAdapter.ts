@@ -178,7 +178,7 @@ export class MockBackendAdapter implements IBackendAdapter {
       };
 
       // 7. 고객 이메일 발송 시뮬레이션 (PDF 첨부)
-      const customerEmail = generateCustomerContractEmail(finalData, finalPricing, contractNumber);
+      const customerEmail = generateCustomerContractEmail(finalData, finalPricing, contractNumber, req.buddyCode);
       mockMailbox.unshift({
         id: `mail_${Date.now()}_cust`,
         to: finalData.email,

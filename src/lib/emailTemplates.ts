@@ -243,7 +243,8 @@ export function generateRepresentativeNotificationEmail(
 export function generateCustomerContractEmail(
   data: ContractFormData,
   pricing: PriceCalculationResult,
-  contractNumber: string
+  contractNumber: string,
+  buddyCode?: string
 ): { subject: string; html: string } {
   const weddingDateFormatted = data.weddingDate.replace(/-/g, '.');
   const subject = `[DEAR MEMORY] 본식스냅 촬영 계약서 안내 (${data.groomName} · ${data.brideName} 고객님)`;
@@ -296,6 +297,11 @@ export function generateCustomerContractEmail(
                         <td style="padding: 4px 0; color: #8C8881; width: 92px;">계약 번호</td>
                         <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #191918; font-variant-numeric: tabular-nums;">${escapeHtml(contractNumber)}</td>
                       </tr>
+                      ${buddyCode ? `
+                      <tr>
+                        <td style="padding: 4px 0; color: #8C8881;">짝꿍 코드</td>
+                        <td style="padding: 4px 0; text-align: right; font-weight: 700; color: #8E795E; font-variant-numeric: tabular-nums;">${escapeHtml(buddyCode)}</td>
+                      </tr>` : ''}
                       <tr>
                         <td style="padding: 4px 0; color: #8C8881;">예식 일시</td>
                         <td style="padding: 4px 0; text-align: right; font-weight: 500; color: #191918;">${escapeHtml(weddingDateFormatted)} ${escapeHtml(data.weddingTime)}</td>
@@ -346,8 +352,11 @@ export function generateCustomerContractEmail(
           <!-- 푸터 -->
           <tr>
             <td style="background-color: #FAFAF8; padding: 18px 24px; text-align: center; border-top: 1px solid #ECEAE4; font-size: 12px; color: #8C8881;">
-              <p style="margin: 0 0 3px 0; font-weight: 600; color: #191918;">DEAR MEMORY</p>
-              <p style="margin: 0;">문의: 010-4822-2615 | 카카오톡 채널 '디어메모리'</p>
+              <p style="margin: 0 0 4px 0; font-weight: 600; color: #191918;">DEAR MEMORY</p>
+              <p style="margin: 0 0 10px 0;">웨딩 본식스냅 전문 스튜디오</p>
+              <a href="https://pf.kakao.com/_ZsCyT/chat" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 8px 16px; background-color: #191918; color: #FFFFFF; text-decoration: none; border-radius: 999px; font-size: 12px; font-weight: 600;">
+                채널톡 문의하기 &rarr;
+              </a>
             </td>
           </tr>
 

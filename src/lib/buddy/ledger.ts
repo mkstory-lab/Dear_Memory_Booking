@@ -425,3 +425,39 @@ export function applyBuddyCommand(history: Event[], command: BuddyCommand, ctx: 
 
   return [];
 }
+
+export function ensureBuddyCodeForContract(
+  history: Event[],
+  input: { brideName: string; weddingDate: string; memo?: string },
+  ctx: BuddyContext,
+): { code: string; events: Event[] } {
+  assertRequest(ctx);
+  assertBrideAndDate(input.brideName, input.weddingDate);
+  const brideName = cleanBrideName(input.brideName);
+  const state = projectBuddy(history);
+  const existingCustomer = Object.values(state.customers).find(
+    (c) => cleanBrideName(c.brideName) === brideName && c.weddingDate === input.weddingDate,
+  );
+  if (existingCustomer) {
+    const existingCode = Object.values(state.codes).find(
+      (item) => item.customerId === existingCustomer.id,
+    );
+    if (existingCode) {
+      return { code: existingCode.value, events: [] };
+    }
+  }
+  const code = generateBuddyCode(input.weddingDate, state);
+  const events = applyBuddyCommand(
+    history,
+    {
+      type: 'create_customer',
+      brideName,
+      weddingDate: input.weddingDate,
+      memo: input.memo,
+      force: true,
+      manualCode: code,
+    },
+    ctx,
+  );
+  return { code, events };
+}

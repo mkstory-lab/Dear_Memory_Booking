@@ -51,11 +51,12 @@ export async function POST(req: NextRequest) {
             referralStore(),
             decoded,
             effectiveData,
-            (data, number) =>
+            (data, number, buddyCode) =>
               adapter.approveAndSendContract({
                 token,
                 updatedData: data,
                 contractNumber: number,
+                buddyCode,
                 pdfBase64,
                 jpgBase64,
               })

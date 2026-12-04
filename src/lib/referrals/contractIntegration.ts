@@ -5,7 +5,7 @@ import { generateContractNumber } from '@/lib/contractNumber';
 import { createApprovalToken, type DecodedApprovalPayload } from '@/lib/token';
 import { execute, normalizeCode, project, type Event } from './ledger';
 import type { ReferralStore } from './issuance';
-import { buildBuddyReferralEvents, normalizeBuddyCode } from '@/lib/buddy/ledger';
+import { buildBuddyReferralEvents, ensureBuddyCodeForContract, normalizeBuddyCode } from '@/lib/buddy/ledger';
 
 export function contactKeys(data: Pick<ContractFormData, 'groomPhone' | 'bridePhone'>, secret: string) {
   return [...new Set([data.groomPhone, data.bridePhone].map(p => (p || '').replace(/\D/g, '')).filter(p => p.length >= 9))]
@@ -119,12 +119,12 @@ export function managedReview(history: Event[], decoded: DecodedApprovalPayload)
   return { data, contractNumber: c.number, isAlreadySent: !!delivery?.data.result.customerEmailSent, sentAt: c.sentAt, deliveryPending: started && !delivery?.data.result.customerEmailSent };
 }
 /** No reference to issueCode: a contract email can never activate a code or grant benefits. */
-export async function sendManagedContract(store: ReferralStore, decoded: DecodedApprovalPayload, proposedData: ContractFormData, send: (data: ContractFormData, number: string) => Promise<any>) {
+export async function sendManagedContract(store: ReferralStore, decoded: DecodedApprovalPayload, proposedData: ContractFormData, send: (data: ContractFormData, number: string, buddyCode?: string) => Promise<any>) {
   const attempt = randomUUID();
   const claim = await store.transaction(history => {
     const view = managedReview(history, decoded), c = project(history).contracts[decoded.contractId];
     const completed = history.find(e => e.type === 'contract_delivery_result' && e.data.contractId === c.id && e.data.result.customerEmailSent);
-    if (completed) return { events: [], result: { cached: completed.data.result, data: view.data, number: c.number } };
+    if (completed) return { events: [], result: { cached: completed.data.result, data: view.data, number: c.number, buddyCode: '' } };
     if (view.deliveryPending) throw new Error('발송 처리 중이거나 결과 확인이 필요합니다. 중복 발송하지 말고 고객 메일과 처리 이력을 확인해 주세요.');
     if (!!proposedData.partnerDiscount !== view.data.partnerDiscount || normalizeCode(proposedData.referralCode || '') !== view.data.referralCode || (proposedData.partnerDiscount && proposedData.partnerName !== view.data.partnerName)) throw new Error('추천 정보가 변경되었습니다. 검토 페이지를 새로고침해 주세요.');
     const finalData = { ...proposedData, referralCode: view.data.referralCode, partnerDiscount: view.data.partnerDiscount, partnerName: view.data.partnerName };
@@ -138,13 +138,35 @@ export async function sendManagedContract(store: ReferralStore, decoded: Decoded
         productId: finalData.productId, optionIds: finalData.optionIds,
       },
     } })];
+    let buddy: { code: string; events: Event[] } = { code: '', events: [] };
+    try {
+      buddy = ensureBuddyCodeForContract(
+        [...history, ...events],
+        {
+          brideName: finalData.brideName,
+          weddingDate: finalData.weddingDate,
+          memo: `계약서 자동 발급 (${c.number})`,
+        },
+        {
+          requestId: attempt + ':buddy-auto',
+          actor: 'contract-service',
+          at: new Date().toISOString(),
+          reason: '최종 계약서 발송 시 짝꿍코드 자동 발급',
+        },
+      );
+    } catch {
+      buddy = { code: '', events: [] };
+    }
+    if (buddy.events.length) {
+      events.push(...buddy.events);
+    }
     events.push(event(attempt, 'contract_delivery_started', { contractId: c.id, number: c.number, amount: calculateContractPrice(finalData).contractTotal, finalData }));
-    return { events, result: { cached: null, data: finalData, number: c.number } };
+    return { events, result: { cached: null, data: finalData, number: c.number, buddyCode: buddy.code } };
   });
   if (claim.cached) return claim.cached;
   // Once dispatch begins, errors must never invite an automatic second customer email.
   let result;
-  try { result = await send(claim.data, claim.number); }
+  try { result = await send(claim.data, claim.number, claim.buddyCode); }
   catch { throw new Error('발송 결과 확인이 필요합니다. 중복 발송하지 말고 고객 메일을 확인해 주세요.'); }
   if (!result.success || !result.customerEmailSent) throw new Error('발송 결과 확인이 필요합니다. 중복 발송하지 말고 고객 메일을 확인해 주세요.');
   try {
