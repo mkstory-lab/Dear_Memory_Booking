@@ -880,14 +880,34 @@ function dmCalendarSpec_(data, contractNumber) {
       (data.groomName === '이송현' && data.brideName === '이수정' && data.weddingDate === '2027-05-16')) {
     throw new Error('사용자가 취소한 계약입니다. 자동 등록 제외.');
   }
-  const day = String(data.weddingDate || '');
-  const time = String(data.weddingTime || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+  const day = String(data.weddingDate || '').trim();
+  const rawTime = String(data.weddingTime || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !rawTime ||
       !data.groomName || !data.brideName || !data.weddingVenue || !contractNumber) {
     throw new Error('계약서의 본식 날짜·시간·성함·예식장을 확인해 주세요.');
   }
   const utc = new Date(day + 'T00:00:00Z');
   if (utc.toISOString().slice(0, 10) !== day) throw new Error('유효하지 않은 본식 날짜');
+  const time = (function(value) {
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return value;
+    const isPm = /(오후|pm|저녁)/i.test(value);
+    const isAm = /(오전|am|아침)/i.test(value);
+    const colon = value.match(/(\d{1,2})\s*:\s*(\d{2})/);
+    const korean = value.match(/(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분?)?/);
+    const compact = !colon && !korean ? value.match(/^(\d{2})(\d{2})$/) : null;
+    const m = colon || korean || compact;
+    if (m) {
+      let hour = parseInt(m[1], 10);
+      const minute = m[2] ? parseInt(m[2], 10) : 0;
+      if (isPm && hour >= 1 && hour < 12) hour += 12;
+      else if (isAm && hour === 12) hour = 0;
+      else if (!isAm && !isPm && hour >= 1 && hour <= 7) hour += 12;
+      if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+        return ('0' + hour).slice(-2) + ':' + ('0' + minute).slice(-2);
+      }
+    }
+    return value;
+  })(rawTime);
   const identity = [day, time, data.groomName.trim(), data.brideName.trim()].join('|');
   const hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, identity, Utilities.Charset.UTF_8)
     .map(function(b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');

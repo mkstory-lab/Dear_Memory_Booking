@@ -32,6 +32,10 @@ test('known cancelled contract is excluded before Calendar access', () => {
 test('Calendar spec preserves title and validates wedding date', () => {
   const { context } = sandbox();
   assert.equal(context.dmCalendarSpec_(data, 'TEST').title, '테스트예식장/13:30/가상신부');
+  assert.equal(context.dmCalendarSpec_({ ...data, weddingTime: '13시 30분' }, 'TEST').title, '테스트예식장/13:30/가상신부');
+  assert.equal(context.dmCalendarSpec_({ ...data, weddingTime: '오후 2시' }, 'TEST').title, '테스트예식장/14:00/가상신부');
+  assert.equal(context.dmCalendarSpec_({ ...data, weddingTime: '오전 11시 30분' }, 'TEST').title, '테스트예식장/11:30/가상신부');
+  assert.equal(context.dmCalendarSpec_({ ...data, weddingTime: '미정' }, 'TEST').title, '테스트예식장/미정/가상신부');
   assert.throws(() => context.dmCalendarSpec_({ ...data, weddingDate: '2027-02-30' }, 'TEST'), /유효하지/);
 });
 test('missing previously registered Calendar event is never recreated', () => {

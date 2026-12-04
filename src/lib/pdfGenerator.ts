@@ -153,10 +153,10 @@ export class Html2CanvasPdfGenerator implements IPdfGenerator {
 
       const raster = canvas!;
       const fit = fitRasterToA4(raster.width, raster.height);
-      const jpg = raster.toDataURL('image/jpeg', 0.92);
-      if (index === 0) firstPageJpg = jpg;
+      const png = raster.toDataURL('image/png');
+      if (index === 0) firstPageJpg = raster.toDataURL('image/jpeg', 0.92);
       else pdf.addPage();
-      pdf.addImage(jpg, 'JPEG', fit.xMm, fit.yMm, fit.widthMm, fit.heightMm, undefined, 'FAST');
+      pdf.addImage(png, 'PNG', fit.xMm, fit.yMm, fit.widthMm, fit.heightMm, undefined, 'FAST');
 
       // Page number stays accurate; the PDF always has two A4 sheets.
       pdf.setFont('helvetica', 'normal');
