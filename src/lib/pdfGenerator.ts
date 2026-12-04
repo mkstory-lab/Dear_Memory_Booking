@@ -93,7 +93,7 @@ export class Html2CanvasPdfGenerator implements IPdfGenerator {
       try { await document.fonts.ready; }
       catch (error) { console.warn('폰트 로딩 지연:', error); }
     }
-    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 80)));
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 16)));
 
     const html2canvas = (await import('html2canvas')).default;
     const { jsPDF } = await import('jspdf');
@@ -133,7 +133,7 @@ export class Html2CanvasPdfGenerator implements IPdfGenerator {
           assertPageFits(element);
         }
         canvas = await html2canvas(element, {
-          scale: 3.5,
+          scale: 2.5,
           useCORS: true,
           backgroundColor: '#FFFFFF',
           logging: false,
@@ -153,10 +153,10 @@ export class Html2CanvasPdfGenerator implements IPdfGenerator {
 
       const raster = canvas!;
       const fit = fitRasterToA4(raster.width, raster.height);
-      const png = raster.toDataURL('image/png');
-      if (index === 0) firstPageJpg = png;
+      const jpg = raster.toDataURL('image/jpeg', 0.92);
+      if (index === 0) firstPageJpg = jpg;
       else pdf.addPage();
-      pdf.addImage(png, 'PNG', fit.xMm, fit.yMm, fit.widthMm, fit.heightMm, undefined, 'SLOW');
+      pdf.addImage(jpg, 'JPEG', fit.xMm, fit.yMm, fit.widthMm, fit.heightMm, undefined, 'FAST');
 
       // Page number stays accurate; the PDF always has two A4 sheets.
       pdf.setFont('helvetica', 'normal');

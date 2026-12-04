@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ContractFormData, PriceCalculationResult } from '@/types/contract';
 import { calculateContractPrice, formatKRW } from '@/lib/pricing';
 import { getProductById, PRODUCTS_CONFIG } from '@/config/products';
@@ -225,7 +225,14 @@ export const RepresentativeReviewView: React.FC<RepresentativeReviewViewProps> =
   const [pricing, setPricing] = useState<PriceCalculationResult>(initialPricing);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [sendSuccess, setSendSuccess] = useState(false);
+  const [closedNotice, setClosedNotice] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const generatedPdfBlobRef = useRef<Blob | null>(null);
+
+  useEffect(() => {
+    void import('html2canvas');
+    void import('jspdf');
+  }, []);
 
   useEffect(() => {
     const updatedPricing = calculateContractPrice({
@@ -273,6 +280,7 @@ export const RepresentativeReviewView: React.FC<RepresentativeReviewViewProps> =
       let jpgBase64 = '';
       try {
         const docResult = await exportContractToPdfAndJpg('review-contract-doc-preview', contractNumber);
+        generatedPdfBlobRef.current = docResult.pdfBlob;
         pdfBase64 = docResult.pdfBase64;
         jpgBase64 = docResult.jpgBase64 || '';
         if (adminRevision !== undefined && jpgBase64.startsWith('data:image/png')) {
@@ -404,9 +412,14 @@ export const RepresentativeReviewView: React.FC<RepresentativeReviewViewProps> =
             <p className="text-xs sm:text-sm text-[#6E6A64] break-keep leading-relaxed">
               고객(<strong className="text-[#191918]">{formData.email}</strong>)
               {adminRevision === undefined
-                ? ' 및 대표 메일로 계약서 PDF가 정상 발송되었습니다.'
+                ? ' 및 대표 메일로 계약서 PDF 발송이 시작되었습니다.'
                 : '에게 수정 계약서 PDF가 발송되었습니다.'}
             </p>
+            {adminRevision === undefined && (
+              <p className="text-xs text-[#78746E] break-keep leading-relaxed">
+                지금 창을 닫으셔도 고객 메일 발송, 드라이브 저장, 캘린더 등록이 서버 백그라운드에서 계속 진행됩니다.
+              </p>
+            )}
           </div>
 
           <div className="p-4 bg-[#FAFAF8] border border-[#ECEAE4] rounded-xl text-xs space-y-2 text-left text-[#6E6A64]">
@@ -436,29 +449,51 @@ export const RepresentativeReviewView: React.FC<RepresentativeReviewViewProps> =
             <p className="text-xs text-[#B84A39]">{errorMessage}</p>
           )}
 
-          <div>
+          <div className="flex items-center justify-center gap-2.5 flex-wrap">
             <button
               type="button"
               onClick={async () => {
                 try {
+                  const fileName = `${contractNumber}_${formData.groomName}_${formData.brideName}_촬영계약서.pdf`;
+                  if (generatedPdfBlobRef.current) {
+                    triggerFileDownload(generatedPdfBlobRef.current, fileName);
+                    return;
+                  }
                   const res = await exportContractToPdfAndJpg(
                     'review-contract-doc-preview',
                     contractNumber
                   );
-                  triggerFileDownload(
-                    res.pdfBlob,
-                    `${contractNumber}_${formData.groomName}_${formData.brideName}_촬영계약서.pdf`
-                  );
+                  generatedPdfBlobRef.current = res.pdfBlob;
+                  triggerFileDownload(res.pdfBlob, fileName);
                 } catch {
                   alert('PDF 다운로드 중 오류가 발생했습니다.');
                 }
               }}
-              className="inline-flex items-center justify-center gap-2 px-6 h-11 bg-[#191918] hover:bg-[#2C2B29] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 h-11 bg-[#191918] hover:bg-[#2C2B29] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>계약서 PDF 다운로드 보관</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.close();
+                  setTimeout(() => setClosedNotice(true), 200);
+                }
+              }}
+              className="inline-flex items-center justify-center px-5 h-11 bg-white hover:bg-[#F5F4F0] text-[#57534E] border border-[#DFDCD5] rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+            >
+              창 닫기
+            </button>
           </div>
+
+          {closedNotice && (
+            <p className="text-xs text-[#8C8881] break-keep">
+              창이 자동으로 닫히지 않는 경우 브라우저 상단의 탭 닫기를 눌러주세요.
+            </p>
+          )}
         </div>
       ) : (
         <div className="space-y-6 animate-fade-in pb-8">
